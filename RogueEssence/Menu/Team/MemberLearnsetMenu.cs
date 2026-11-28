@@ -95,7 +95,7 @@ namespace RogueEssence.Menu
             Character player = MemberFeaturesMenu.GetPresentedPlayer(team, teamSlot, assembly, guest);
 
             Title.SetText(Text.FormatKey("MENU_TEAM_LEARNSET", player.GetDisplayName(true)));
-            summaryMenu.SetSkill(Skills[CurrentChoiceTotal]);
+            summaryMenu.SetSkill(Skills[CurrentChoiceTotal], true);
             base.ChoiceChanged();
         }
 
