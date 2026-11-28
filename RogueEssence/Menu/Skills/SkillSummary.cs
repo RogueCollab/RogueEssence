@@ -48,7 +48,7 @@ namespace RogueEssence.Menu
 
         }
 
-        public void SetSkill(string index)
+        public void SetSkill(string index, bool displayCharges = false)
         {
             SkillData skillEntry = DataManager.Instance.GetSkill(index);
             ElementData elementEntry = DataManager.Instance.GetElement(skillEntry.Data.Element);
@@ -58,7 +58,10 @@ namespace RogueEssence.Menu
             SkillPower.SetText(Text.FormatKey("MENU_SKILLS_POWER", (powerState != null ? powerState.Power.ToString() : "---")));
             SkillHitRate.SetText(Text.FormatKey("MENU_SKILLS_HIT_RATE", (skillEntry.Data.HitRate > -1 ? skillEntry.Data.HitRate + "%" : "---")));
             Targets.SetText(Text.FormatKey("MENU_SKILLS_RANGE", skillEntry.HitboxAction.GetDescription()));
-            SkillCharges.SetText(Text.FormatKey("MENU_SKILLS_TOTAL_CHARGES", skillEntry.BaseCharges));
+            if (displayCharges)
+                SkillCharges.SetText(Text.FormatKey("MENU_SKILLS_TOTAL_CHARGES", skillEntry.BaseCharges));
+            else
+                SkillCharges.SetText("");
             Description.SetAndFormatText(skillEntry.Desc.ToLocal());
         }
 
