@@ -166,10 +166,19 @@ namespace RogueEssence.Dev.ViewModels
                 {
                     string chosen_entry = Zones[chosenZone].Split(':')[0];
                     ZoneData zone = DataManager.Instance.GetZone(chosen_entry);
-                    foreach (int ii in zone.Segments[chosenStructure].GetFloorIDs())
+                    if (zone.Segments[chosenStructure].FloorCount < 0)
                     {
+                        int ii = 0;
                         newFloors.Add(ii.ToString("D2") + ": " + getFloorString(zone.Segments[chosenStructure], ii));
                         floorIDs.Add(ii);
+                    }
+                    else
+                    {
+                        foreach (int ii in zone.Segments[chosenStructure].GetFloorIDs())
+                        {
+                            newFloors.Add(ii.ToString("D2") + ": " + getFloorString(zone.Segments[chosenStructure], ii));
+                            floorIDs.Add(ii);
+                        }
                     }
                 }
 
@@ -243,7 +252,7 @@ namespace RogueEssence.Dev.ViewModels
                     else if (ZoneManager.Instance.CurrentMapID.Segment > -1)
                     {
                         //reload the dungeon map
-                        ZoneManager.Instance.CurrentZone.MapsLoaded--;
+                        ZoneManager.Instance.CurrentZone.Unvisit();
                         GameManager.Instance.SceneOutcome = GameManager.Instance.MoveToZone(new ZoneLoc(ZoneManager.Instance.CurrentZoneID, ZoneManager.Instance.CurrentMapID));
                     }
                     else

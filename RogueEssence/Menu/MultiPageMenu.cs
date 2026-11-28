@@ -128,5 +128,31 @@ namespace RogueEssence.Menu
             else
                 base.UpdateKeys(input);
         }
+
+        public IChoosable GetTotalChoiceAtIndex(int totalIndex)
+        {
+            int page = totalIndex / SpacesPerPage;
+            int index = totalIndex % SpacesPerPage;
+            return TotalChoices[page][index];
+        }
+
+        public override List<IChoosable> ExportChoices()
+        {
+            List<IChoosable> allChoices = new List<IChoosable>();
+            foreach (IChoosable[] page in TotalChoices)
+                foreach (IChoosable choice in page)
+                    allChoices.Add(choice);
+            return allChoices;
+        }
+        public override void ImportChoices(params IChoosable[] choices)
+        {
+            TotalChoices = SortIntoPages(choices, SpacesPerPage);
+            SetPage(Math.Min(Math.Max(0, CurrentPage), TotalChoices.Length - 1));
+        }
+
+        public override Dictionary<string, int> GetChoiceIndicesByLabel(params string[] labels)
+        {
+            return SearchLabels(labels, ExportChoices());
+        }
     }
 }

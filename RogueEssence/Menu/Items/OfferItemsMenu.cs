@@ -17,8 +17,10 @@ namespace RogueEssence.Menu
 
         private TradeItemMenu baseMenu;
 
-        public OfferItemsMenu(Rect bounds, TradeItemMenu baseMenu)
+        public OfferItemsMenu(Rect bounds, TradeItemMenu baseMenu) : this(MenuLabel.TRADE_ITEM_MENU_OFFER, bounds, baseMenu) { }
+        public OfferItemsMenu(string label, Rect bounds, TradeItemMenu baseMenu)
         {
+            Label = label;
             Bounds = bounds;
             this.baseMenu = baseMenu;
 
@@ -42,7 +44,7 @@ namespace RogueEssence.Menu
                 Items = validItems.ToArray();
         }
 
-        public override IEnumerable<IMenuElement> GetElements()
+        protected override IEnumerable<IMenuElement> GetDrawElements()
         {
             yield return Title;
 

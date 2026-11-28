@@ -2,10 +2,6 @@
 using Microsoft.Xna.Framework.Graphics;
 using RogueEssence.Content;
 using RogueElements;
-using RogueEssence.Data;
-using System.IO;
-using System.Xml;
-using System;
 
 namespace RogueEssence.Menu
 {
@@ -16,8 +12,10 @@ namespace RogueEssence.Menu
         List<ModHeader> quests;
         ModMiniSummary modSummary;
 
-        public QuestsMenu()
+        public QuestsMenu() : this(MenuLabel.MODS_MENU_QUESTS) { }
+        public QuestsMenu(string label)
         {
+            Label = label;
             quests = PathMod.GetEligibleMods(PathMod.ModType.Quest);
 
             List<MenuChoice> flatChoices = new List<MenuChoice>();
@@ -52,7 +50,7 @@ namespace RogueEssence.Menu
         {
             List<int> loadOrder = new List<int>();
             List<(ModRelationship, List<ModHeader>)> loadErrors = new List<(ModRelationship, List<ModHeader>)>();
-            PathMod.ValidateModLoad(PathMod.GetModDetails(PathMod.FromExe(dir)), PathMod.Mods, loadOrder, loadErrors);
+            PathMod.ValidateModLoad(PathMod.GetModDetails(PathMod.FromApp(dir)), PathMod.Mods, loadOrder, loadErrors);
             if (loadErrors.Count > 0)
             {
                 MenuManager.Instance.AddMenu(new ModLogMenu(loadErrors), false);
@@ -60,7 +58,7 @@ namespace RogueEssence.Menu
             }
 
             MenuManager.Instance.ClearMenus();
-            GameManager.Instance.SceneOutcome = GameManager.Instance.MoveToQuest(PathMod.GetModDetails(PathMod.FromExe(dir)), PathMod.Mods, loadOrder);
+            GameManager.Instance.SceneOutcome = GameManager.Instance.MoveToQuest(PathMod.GetModDetails(PathMod.FromApp(dir)), PathMod.Mods, loadOrder);
         }
 
         public override void Draw(SpriteBatch spriteBatch)

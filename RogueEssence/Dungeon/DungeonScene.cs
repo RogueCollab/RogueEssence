@@ -20,7 +20,10 @@ namespace RogueEssence.Dungeon
         public static void InitInstance()
         {
             if (instance != null)
+            {
+                instance.dispose();
                 GraphicsManager.ZoomChanged -= instance.ZoomChanged;
+            }
             instance = new DungeonScene();
             GraphicsManager.ZoomChanged += instance.ZoomChanged;
         }
@@ -33,11 +36,10 @@ namespace RogueEssence.Dungeon
             Detail
         }
 
-        private const float DARK_TRANSPARENT = 0.75f;
+        private const float DARK_TRANSPARENT = 0.5f;
 
         const int MAX_MINIMAP_WIDTH = 80;
         const int MAX_MINIMAP_HEIGHT = 56;
-        //public bool GodMode;
 
         public bool SeeAll;
         public int DebugEmote;
@@ -228,7 +230,7 @@ namespace RogueEssence.Dungeon
             {
                 Loc coords = ScreenCoordsToMapCoords(input.MouseLoc);
                 //DataManager.Instance.Save.ViewCenter = coords * GraphicsManager.TILE_SIZE;
-                if (Collision.InBounds(ZoneManager.Instance.CurrentMap.Width, ZoneManager.Instance.CurrentMap.Height, coords))
+                if (ZoneManager.Instance.CurrentMap.GetLocInMapBounds(ref coords))
                 {
                     FocusedCharacter.CharLoc = coords;
                     FocusedCharacter.UpdateFrame();
@@ -321,7 +323,12 @@ namespace RogueEssence.Dungeon
 
                     //the check events may have ended the scene
                     if (GameManager.Instance.SceneOutcome == null)
-                        yield return CoroutineManager.Instance.StartCoroutine(ProcessInput(GameManager.Instance.InputManager));
+                    {
+                        if (CurrentCharacter.ForceAI)
+                            yield return CoroutineManager.Instance.StartCoroutine(ProcessAI());
+                        else
+                            yield return CoroutineManager.Instance.StartCoroutine(ProcessInput(GameManager.Instance.InputManager));
+                    }
                 }
 
                 if (!GameManager.Instance.FrameProcessed)
@@ -409,24 +416,25 @@ namespace RogueEssence.Dungeon
 
                 if (!input[FrameInput.InputType.Skills] && input.JustPressed(FrameInput.InputType.Menu))
                 {
+                    updateUIPreviews(turn, showSkills, previewMove, diagonal);
                     GameManager.Instance.SE("Menu/Skip");
-                    CurrentPreviewMove = -1;
-                    Turn = false;
                     yield return CoroutineManager.Instance.StartCoroutine(LuaEngine.Instance.OnMenuButtonPressed());
                 }
                 else if (!input[FrameInput.InputType.Skills] && input.JustPressed(FrameInput.InputType.MsgLog))
                 {
+                    updateUIPreviews(turn, showSkills, previewMove, diagonal);
                     GameManager.Instance.SE("Menu/Skip");
                     yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.ProcessMenuCoroutine(new MsgLogMenu()));
                 }
                 else if (!input[FrameInput.InputType.Skills] && input.JustPressed(FrameInput.InputType.SkillMenu))
                 {
-                    ShowActions = false;
-                    GameManager.Instance.SE("Menu/Skip");
-
                     CharIndex turnChar = ZoneManager.Instance.CurrentMap.CurrentTurnMap.GetCurrentTurnChar();
                     if (turnChar.Faction == Faction.Player)
+                    {
+                        updateUIPreviews(turn, showSkills, previewMove, diagonal);
+                        GameManager.Instance.SE("Menu/Skip");
                         yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.ProcessMenuCoroutine(new SkillMenu(turnChar.Char)));
+                    }
                 }
                 else if (!input[FrameInput.InputType.Skills] && input.JustPressed(FrameInput.InputType.ItemMenu))
                 {
@@ -441,6 +449,7 @@ namespace RogueEssence.Dungeon
                     }
                     if (!(ActiveTeam.GetInvCount() == 0 && !heldItems))
                     {
+                        updateUIPreviews(turn, showSkills, previewMove, diagonal);
                         GameManager.Instance.SE("Menu/Skip");
                         yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.ProcessMenuCoroutine(new ItemMenu()));
                     }
@@ -451,6 +460,7 @@ namespace RogueEssence.Dungeon
                 {
                     if (ActiveTeam.Players.Count > 1)
                     {
+                        updateUIPreviews(turn, showSkills, previewMove, diagonal);
                         GameManager.Instance.SE("Menu/Skip");
                         yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.ProcessMenuCoroutine(new TacticsMenu()));
                     }
@@ -459,6 +469,7 @@ namespace RogueEssence.Dungeon
                 }
                 else if (!input[FrameInput.InputType.Skills] && input.JustPressed(FrameInput.InputType.TeamMenu))
                 {
+                    updateUIPreviews(turn, showSkills, previewMove, diagonal);
                     GameManager.Instance.SE("Menu/Skip");
                     yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.ProcessMenuCoroutine(new TeamMenu(false)));
                 }
@@ -653,8 +664,9 @@ namespace RogueEssence.Dungeon
                             ShownHotkeys[ii].SetArrangement(DiagManager.Instance.GamePadActive);
                             if (!String.IsNullOrEmpty(skill.SkillNum))
                             {
-                                SkillData skillData = DataManager.Instance.GetSkill(skill.SkillNum);
-                                ShownHotkeys[ii].SetSkill(skillData.GetColoredName(), skillData.Data.Element, skill.Charges, skillData.BaseCharges+FocusedCharacter.ChargeBoost, skill.Sealed);
+                                EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Skill];
+                                SkillDataSummary summary = (SkillDataSummary)idx.Get(skill.SkillNum);
+                                ShownHotkeys[ii].SetSkill(summary.GetColoredName(), summary.Element, skill.Charges, summary.BaseCharges+FocusedCharacter.ChargeBoost, skill.Sealed);
                             }
                             else
                                 ShownHotkeys[ii].SetSkill("", DataManager.Instance.DefaultElement, 0, 0, false);
@@ -703,15 +715,20 @@ namespace RogueEssence.Dungeon
                     }
                 }
 
-                canPreTurn = !turn;
-                ShowActions = showSkills;
-                CurrentPreviewMove = previewMove;
-                Turn = turn;
-                Diagonal = diagonal;
+                updateUIPreviews(turn, showSkills, previewMove, diagonal);
 
                 if (action.Type != GameAction.ActionType.None)
                     yield return CoroutineManager.Instance.StartCoroutine(ProcessPlayerInput(action));
             }
+        }
+
+        private void updateUIPreviews(bool turn, bool showSkills, int previewMove, bool diagonal)
+        {
+            canPreTurn = !turn;
+            ShowActions = showSkills;
+            CurrentPreviewMove = previewMove;
+            Turn = turn;
+            Diagonal = diagonal;
         }
 
         private void ProcessMinimapInput(InputManager input)
@@ -813,7 +830,8 @@ namespace RogueEssence.Dungeon
                     MathUtils.DivUp(sightEnd.X, GraphicsManager.TileSize) - MathUtils.DivDown(sightStart.X, GraphicsManager.TileSize),
                     MathUtils.DivUp(sightEnd.Y, GraphicsManager.TileSize) - MathUtils.DivDown(sightStart.Y, GraphicsManager.TileSize));
 
-                if ((FocusedCharacter.GetCharSight() != Map.SightRange.Clear || FocusedCharacter.GetTileSight() != Map.SightRange.Clear) && !SeeAll)
+                if ((FocusedCharacter.GetCharSight() != Map.SightRange.Clear || FocusedCharacter.IsCharSightRadiusLimited()
+                    || FocusedCharacter.GetTileSight() != Map.SightRange.Clear || FocusedCharacter.IsTileSightRadiusLimited()) && !SeeAll)
                 {
                     Loc seen = getDrawSight();
                     for (int xx = 0; xx < charSightValues.Length; xx++)
@@ -830,7 +848,7 @@ namespace RogueEssence.Dungeon
                             foreach (VisionLoc visionLoc in member.GetVisionLocs())
                             {
                                 if (visionLoc.Weight > 0)
-                                    AddBrightLocs(visionLoc, member.GetCharSight());
+                                    AddBrightLocs(visionLoc, member);
                             }
                         }
                     }
@@ -867,7 +885,7 @@ namespace RogueEssence.Dungeon
             
 
             // TODO: figure out a way to calculate the rangeMod
-            int rangeMod = 0;
+            int rangeMod = DataManager.Instance.UniversalEvent.GetRange(FocusedCharacter, ref data);
             bool canViewPastWalls = false;
             
             if (hitbox is AreaAction)
@@ -899,7 +917,7 @@ namespace RogueEssence.Dungeon
                 {
                     if (!canViewPastWalls)
                     {
-                        if (CanTeamSeeCharLoc(ActiveTeam, loc))
+                        if (CanTeamSeeCharLoc(ActiveTeam, loc) || !ShotBlocked(FocusedCharacter, loc, FocusedCharacter.CharDir, data.HitboxAction.TargetAlignments, true, true))
                         {
                             foreach (Loc expLoc in explosion.IterateTargetedTiles(loc))
                                 hitTiles.Add(ZoneManager.Instance.CurrentMap.WrapLoc(expLoc));
@@ -931,7 +949,7 @@ namespace RogueEssence.Dungeon
         {
             if (SeeAll)
                 return true;
-            if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear)
+            if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear && !FocusedCharacter.IsTileSightRadiusLimited())
                 return true;
 
             Loc loc = new Loc(xx, yy);
@@ -959,7 +977,7 @@ namespace RogueEssence.Dungeon
                 else if (CurrentPreviewMove > -1 && movePreviews != null)
                 {
                     HashSet<Loc> movePreview = movePreviews[(int)FocusedCharacter.CharDir];
-                    if (movePreview.Contains(visualLoc))
+                    if (movePreview.Contains(wrapLoc))
                         GraphicsManager.Tiling.DrawTile(spriteBatch, new Vector2(xx * GraphicsManager.TileSize - ViewRect.X, yy * GraphicsManager.TileSize - ViewRect.Y), 1, 0);
                     else if (!ZoneManager.Instance.CurrentMap.TileBlocked(wrapLoc, FocusedCharacter.Mobility))
                         GraphicsManager.Tiling.DrawTile(spriteBatch, new Vector2(xx * GraphicsManager.TileSize - ViewRect.X, yy * GraphicsManager.TileSize - ViewRect.Y), 0, 0);
@@ -1049,7 +1067,7 @@ namespace RogueEssence.Dungeon
             {
                 foreach (Loc viewLoc in IterateRelevantDraw(wrapped, wrapSize, item))
                 {
-                    TerrainData terrain = ZoneManager.Instance.CurrentMap.Tiles[item.TileLoc.X][item.TileLoc.Y].Data.GetData();
+                    TerrainData terrain = (TerrainData)ZoneManager.Instance.CurrentMap.Tiles[item.TileLoc.X][item.TileLoc.Y].Data.GetData();
                     if (terrain.BlockType == TerrainData.Mobility.Impassable || terrain.BlockType == TerrainData.Mobility.Block)
                     {
                         if (showHiddenItem)
@@ -1074,9 +1092,9 @@ namespace RogueEssence.Dungeon
                 if (ShowMap != MinimapState.Detail)
                     DrawGame(spriteBatch);
 
+                //draw minimap
                 if ((ShowMap != MinimapState.None) && !Turn && CurrentPreviewMove == -1 && !ShowActions && !DataManager.Instance.Save.CutsceneMode && !ZoneManager.Instance.CurrentMap.HideMinimap && MenuManager.Instance.MenuCount == 0)
                 {
-                    //draw minimap
                     spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, Matrix.CreateScale(new Vector3(matrixScale, matrixScale, 1)));
 
                     float mapVis = 1f;
@@ -1112,24 +1130,31 @@ namespace RogueEssence.Dungeon
                             {
                                 Vector2 destVector = mapStart + (new Vector2(ii, jj) - startLoc.ToVector2()) * new Vector2(mapSheet.TileWidth, mapSheet.TileHeight);
                                 Tile tile = ZoneManager.Instance.CurrentMap.Tiles[ii][jj];
-                                TerrainData terrain = tile.Data.GetData();
+                                TerrainData terrain = (TerrainData)tile.Data.GetData();
                                 if (ShowMap == MinimapState.Detail)
                                 {
                                     if (terrain.MinimapColor != Color.White && terrain.MinimapColor != Color.Transparent)
-                                        GraphicsManager.Pixel.Draw(spriteBatch, destVector, null, terrain.MinimapColor * mapVis, new Vector2(mapSheet.TileWidth, mapSheet.TileHeight));
+                                        GraphicsManager.Pixel.Draw(spriteBatch, destVector, null, terrain.MinimapColor, new Vector2(mapSheet.TileWidth, mapSheet.TileHeight));
                                 }
 
                                 if (!ZoneManager.Instance.CurrentMap.TileBlocked(new Loc(ii, jj), mobility))
                                 {
+                                    int settingsIdx = (int)DiagManager.Instance.CurSettings.MinimapColor;
+                                    if (ShowMap == MinimapState.Detail)
+                                        settingsIdx = 0;
+                                    Color blockColor = Settings.MinimapColors[settingsIdx].explored;
+                                    if (discovery != Map.DiscoveryState.Traversed)
+                                        blockColor = Settings.MinimapColors[settingsIdx].unexplored;
+
                                     //draw halls
                                     if (ZoneManager.Instance.CurrentMap.TerrainBlocked(new Loc(ii, jj - 1), mobility))
-                                        mapSheet.DrawTile(spriteBatch, destVector, 0, 0, (discovery == Map.DiscoveryState.Traversed ? Color.White : Color.DarkGray) * mapVis);
+                                        mapSheet.DrawTile(spriteBatch, destVector, 0, 0, blockColor * mapVis);
                                     if (ZoneManager.Instance.CurrentMap.TerrainBlocked(new Loc(ii, jj + 1), mobility))
-                                        mapSheet.DrawTile(spriteBatch, destVector, 0, 1, (discovery == Map.DiscoveryState.Traversed ? Color.White : Color.DarkGray) * mapVis);
+                                        mapSheet.DrawTile(spriteBatch, destVector, 0, 1, blockColor * mapVis);
                                     if (ZoneManager.Instance.CurrentMap.TerrainBlocked(new Loc(ii - 1, jj), mobility))
-                                        mapSheet.DrawTile(spriteBatch, destVector, 1, 0, (discovery == Map.DiscoveryState.Traversed ? Color.White : Color.DarkGray) * mapVis);
+                                        mapSheet.DrawTile(spriteBatch, destVector, 1, 0, blockColor * mapVis);
                                     if (ZoneManager.Instance.CurrentMap.TerrainBlocked(new Loc(ii + 1, jj), mobility))
-                                        mapSheet.DrawTile(spriteBatch, destVector, 1, 1, (discovery == Map.DiscoveryState.Traversed ? Color.White : Color.DarkGray) * mapVis);
+                                        mapSheet.DrawTile(spriteBatch, destVector, 1, 1, blockColor * mapVis);
                                 }
 
                                 if (discovery == Map.DiscoveryState.Traversed && !String.IsNullOrEmpty(tile.Effect.ID) && (tile.Effect.Exposed || SeeAll))
@@ -1154,7 +1179,7 @@ namespace RogueEssence.Dungeon
                             seeItem = true;
                         else
                         {
-                            TerrainData terrain = ZoneManager.Instance.CurrentMap.Tiles[item.TileLoc.X][item.TileLoc.Y].Data.GetData();
+                            TerrainData terrain = (TerrainData)ZoneManager.Instance.CurrentMap.Tiles[item.TileLoc.X][item.TileLoc.Y].Data.GetData();
                             if (terrain.ItemDraw != TerrainData.TileItemDraw.Hide)
                             {
                                 if (ZoneManager.Instance.CurrentMap.DiscoveryArray[item.TileLoc.X][item.TileLoc.Y] == Map.DiscoveryState.Traversed)
@@ -1177,7 +1202,7 @@ namespace RogueEssence.Dungeon
                                 {
                                     if (member.SeeWallItems)
                                     {
-                                        if (member.SeeItems || member.CanSeeLoc(item.TileLoc, Map.SightRange.Clear))
+                                        if (member.SeeItems || member.CanSeeScreenLoc(item.TileLoc))
                                         {
                                             seeItem = true;
                                             break;
@@ -1327,7 +1352,8 @@ namespace RogueEssence.Dungeon
         {
             //draw foreground (includes darkness)
             //prepare grid
-            if ((FocusedCharacter.GetCharSight() != Map.SightRange.Clear || FocusedCharacter.GetTileSight() != Map.SightRange.Clear) && !SeeAll)
+            if ((FocusedCharacter.GetCharSight() != Map.SightRange.Clear || FocusedCharacter.IsCharSightRadiusLimited()
+                || FocusedCharacter.GetTileSight() != Map.SightRange.Clear || FocusedCharacter.IsTileSightRadiusLimited()) && !SeeAll)
             {
                 Matrix matrix = Matrix.CreateScale(new Vector3(drawScale, drawScale, 1));
                 //subtractive blending
@@ -1342,7 +1368,7 @@ namespace RogueEssence.Dungeon
                         //set tile sprite position
                         if (!wrapped && !Collision.InBounds(ZoneManager.Instance.CurrentMap.Width, ZoneManager.Instance.CurrentMap.Height, mapLoc))
                         {
-                            if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear)
+                            if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear && !FocusedCharacter.IsTileSightRadiusLimited())
                                 GraphicsManager.Pixel.Draw(spriteBatch, new Vector2(ii * GraphicsManager.TileSize - ViewRect.X, jj * GraphicsManager.TileSize - ViewRect.Y), null, Color.White * DARK_TRANSPARENT, new Vector2(GraphicsManager.TileSize));
                             else
                                 GraphicsManager.Pixel.Draw(spriteBatch, new Vector2(ii * GraphicsManager.TileSize - ViewRect.X, jj * GraphicsManager.TileSize - ViewRect.Y), null, Color.Black, new Vector2(GraphicsManager.TileSize));
@@ -1459,9 +1485,7 @@ namespace RogueEssence.Dungeon
             GraphicsManager.SysFont.DrawText(spriteBatch, GraphicsManager.WindowWidth - 2, 52, String.Format("Total {0:D6}", DataManager.Instance.Save.TotalTurns), null, DirV.Up, DirH.Right, Color.White);
 
             if (SeeAll)
-                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 72, "See All", null, DirV.Up, DirH.Left, Color.LightYellow);
-            //if (GodMode)
-            //    GraphicsManager.SysFont.DrawText(spriteBatch, 2, 82, "God Mode", null, DirV.Up, DirH.Left, Color.LightYellow);
+                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 102, "See All", null, DirV.Up, DirH.Left, Color.LightYellow);
 
             if (FocusedCharacter != null)
             {
@@ -1561,16 +1585,35 @@ namespace RogueEssence.Dungeon
         /// Lights up tiles for graphical reasons.
         /// </summary>
         /// <param name="loc"></param>
-        /// <param name="sight"></param>
-        public void AddBrightLocs(VisionLoc loc, Map.SightRange sight)
+        /// <param name="chara"></param>
+        public void AddBrightLocs(VisionLoc loc, Character chara)
         {
             //The sight rect of the character, not the screen.
-            //TODO: we currently add 1 to the range, even though it's beyond the actual sight of the players.
-            //This is to prevent darkness at the edge of vision from constantly showing up when walking.
-            //However, this is not ideal; the tiles being lit up actually aren't in character sight.
-            //So there needs to be a better way eventually...
-            Loc seen = Character.GetSightDims() + Loc.One;
+            Map.SightRange sight = chara.GetCharSight();
+
+            Loc seen = chara.GetCharSightDims();
             Rect localSightRect = new Rect(loc.Loc - seen, seen * 2 + Loc.One);
+
+            int radius = chara.GetCharSightRadius();
+            if (chara == FocusedCharacter)
+            {
+                // The focused character is treated as not being bounded by the screen in terms of shadowing
+                // This is to avoid an edge-case display issue of drawing of shadows that fade in and out just at the border of the screen.
+                // There is a minor issue that shows in long-reaching pounce effects: in the entire sweep, the map appears lit.
+                // But this is only for character darkness, and does not actually reveal any hidden enemies...
+                if (radius >= 0)
+                {
+                    // The radius of the character sight, WITHOUT the limitations of the screen, must be used here
+                    Loc unboundSeen = new Loc(radius);
+                    localSightRect = new Rect(loc.Loc - unboundSeen, unboundSeen * 2 + Loc.One);
+                }
+                else
+                {
+                    // If sight dims aren't a limited radius, it should use "infinity" aka all of `charSightValues`
+                    localSightRect = new Rect(sightRect.Start.X, sightRect.Start.Y, charSightValues.Length, charSightValues[0].Length);
+                }
+            }
+
             switch (sight)
             {
                 case Map.SightRange.Blind:
@@ -1581,15 +1624,41 @@ namespace RogueEssence.Dungeon
                         {
                             for (int y = -1; y <= 1; y++)
                             {
-                                if (Collision.InBounds(sightRect.Start, sightRect.Size, new Loc(x, y) + loc.Loc))
-                                    charSightValues[loc.Loc.X + x - sightRect.X][loc.Loc.Y + y - sightRect.Y] += loc.Weight;
+                                Loc testLoc = loc.Loc + new Loc(x, y);
+                                foreach (Loc wrapLoc in ZoneManager.Instance.CurrentMap.IterateLocInBounds(sightRect, testLoc))
+                                {
+                                    if (Collision.InBounds(sightRect.Start, sightRect.Size, wrapLoc))
+                                        charSightValues[wrapLoc.X - sightRect.X][wrapLoc.Y - sightRect.Y] += loc.Weight;
+                                }
                             }
                         }
                         break;
                     }
                 case Map.SightRange.Dark:
                     {
-                        CalculateSymmetricFOV(localSightRect.Start, localSightRect.Size, loc);
+                        Fov.LightOperation lightOp = (int locX, int locY, float light) =>
+                        {
+                            Loc testLoc = new Loc(locX, locY);
+                            if (!ZoneManager.Instance.CurrentMap.GetLocInMapBounds(ref testLoc))
+                                return;
+
+                            //Can only light up tiles that have been explored
+                            if (ZoneManager.Instance.CurrentMap.DiscoveryArray[testLoc.X][testLoc.Y] != Map.DiscoveryState.Traversed)
+                                return;
+
+                            //Only light up tiles within the circle
+                            if (DataManager.Instance.SightShape == DataManager.SightBorder.Circle)
+                            {
+                                if (!ZoneManager.Instance.CurrentMap.InCircleSightBounds(loc.Loc, radius, testLoc))
+                                    return;
+                            }
+
+                            //can only light up tiles currently in the viewport
+                            //but be sure to light up all of them
+                            foreach (Loc wrapLoc in ZoneManager.Instance.CurrentMap.IterateLocInBounds(sightRect, testLoc))
+                                charSightValues[wrapLoc.X - sightRect.Start.X][wrapLoc.Y - sightRect.Start.Y] += loc.Weight;
+                        };
+                        Fov.CalculateAnalogFOV(localSightRect.Start, localSightRect.Size, loc.Loc, VisionBlocked, lightOp);
                         break;
                     }
                 default:
@@ -1598,34 +1667,24 @@ namespace RogueEssence.Dungeon
                         {
                             for (int y = 0; y < localSightRect.Size.Y; y++)
                             {
-                                if (Collision.InBounds(sightRect.Start, sightRect.Size, new Loc(x, y) + localSightRect.Start))
-                                    charSightValues[localSightRect.Start.X + x - sightRect.X][localSightRect.Start.Y + y - sightRect.Y] += loc.Weight;
+                                Loc testLoc = localSightRect.Start + new Loc(x, y);
+
+                                if (DataManager.Instance.SightShape == DataManager.SightBorder.Circle)
+                                {
+                                    if (!ZoneManager.Instance.CurrentMap.InCircleSightBounds(loc.Loc, radius, testLoc))
+                                        continue;
+                                }
+
+                                foreach (Loc wrapLoc in ZoneManager.Instance.CurrentMap.IterateLocInBounds(sightRect, testLoc))
+                                {
+                                    if (Collision.InBounds(sightRect.Start, sightRect.Size, wrapLoc))
+                                        charSightValues[wrapLoc.X - sightRect.X][wrapLoc.Y - sightRect.Y] += loc.Weight;
+                                }
                             }
                         }
                         break;
                     }
             }
-        }
-
-
-        public void CalculateSymmetricFOV(Loc rectStart, Loc rectSize, VisionLoc start)
-        {
-            Fov.LightOperation lightOp = (int locX, int locY, float light) =>
-            {
-                Loc testLoc = new Loc(locX, locY);
-                if (!ZoneManager.Instance.CurrentMap.GetLocInMapBounds(ref testLoc))
-                    return;
-
-                //Can only light up tiles that have been explored
-                if (ZoneManager.Instance.CurrentMap.DiscoveryArray[testLoc.X][testLoc.Y] != Map.DiscoveryState.Traversed)
-                    return;
-
-                //can only light up tiles currently in the viewport
-                //but be sure to light up all of them
-                foreach (Loc loc in ZoneManager.Instance.CurrentMap.IterateLocInBounds(sightRect, testLoc))
-                    charSightValues[loc.X - sightRect.Start.X][loc.Y - sightRect.Start.Y] += start.Weight;
-            };
-            Fov.CalculateAnalogFOV(rectStart, rectSize, start.Loc, VisionBlocked, lightOp);
         }
 
         /// <summary>
@@ -1719,9 +1778,9 @@ namespace RogueEssence.Dungeon
             Loc wrappedLoc = loc;
             if (!ZoneManager.Instance.CurrentMap.GetLocInMapBounds(ref wrappedLoc))
             {
-                if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear)
+                if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear && !FocusedCharacter.IsTileSightRadiusLimited())
                 {
-                    if (FocusedCharacter.GetCharSight() == Map.SightRange.Clear)
+                    if (FocusedCharacter.GetCharSight() == Map.SightRange.Clear && !FocusedCharacter.IsCharSightRadiusLimited())
                         return 1f;
                     else
                         return 1f - DARK_TRANSPARENT;
@@ -1733,9 +1792,9 @@ namespace RogueEssence.Dungeon
             //if it's undiscovered, it's decided-on darkness
             if (ZoneManager.Instance.CurrentMap.DiscoveryArray[wrappedLoc.X][wrappedLoc.Y] != Map.DiscoveryState.Traversed)
             {
-                if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear)
+                if (FocusedCharacter.GetTileSight() == Map.SightRange.Clear && !FocusedCharacter.IsTileSightRadiusLimited())
                 {
-                    if (FocusedCharacter.GetCharSight() == Map.SightRange.Clear)
+                    if (FocusedCharacter.GetCharSight() == Map.SightRange.Clear && !FocusedCharacter.IsCharSightRadiusLimited())
                         return 1f;
                     else
                         return 1f - DARK_TRANSPARENT;

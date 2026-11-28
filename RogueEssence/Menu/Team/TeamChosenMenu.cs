@@ -12,10 +12,12 @@ namespace RogueEssence.Menu
     public class TeamChosenMenu : SingleStripMenu
     {
 
-        private int teamSlot;
+        public  int teamSlot {get; private set;}
 
-        public TeamChosenMenu(int teamSlot)
+        public TeamChosenMenu(int teamSlot) : this(MenuLabel.TEAM_CHOSEN_MENU, teamSlot) { }
+        public TeamChosenMenu(string label, int teamSlot)
         {
+            Label = label;
             this.teamSlot = teamSlot;
 
 
@@ -111,7 +113,7 @@ namespace RogueEssence.Menu
 
         private void SummaryAction()
         {
-            MenuManager.Instance.AddMenu(new MemberFeaturesMenu(teamSlot, false, false), false);
+            MenuManager.Instance.AddMenu(new MemberFeaturesMenu(DataManager.Instance.Save.ActiveTeam, teamSlot, false, false, false), false);
         }
 
         private void StatusAction()
@@ -183,7 +185,7 @@ namespace RogueEssence.Menu
         public IEnumerator<YieldInstruction> MoveCommand(GameAction action, int switchSlot)
         {
             yield return CoroutineManager.Instance.StartCoroutine((GameManager.Instance.CurrentScene == DungeonScene.Instance) ? DungeonScene.Instance.ProcessPlayerInput(action) : GroundScene.Instance.ProcessInput(action));
-            MenuManager.Instance.ReplaceMenu(new TeamMenu(false, switchSlot));
+            MenuManager.Instance.ReplaceMenu(new TeamMenu(MenuLabel.TEAM_MENU_SWITCH, false, switchSlot));
         }
     }
 }

@@ -13,8 +13,10 @@ namespace RogueEssence.Menu
         MenuDivider MenuDiv;
         MenuText Floors;
 
-        public DungeonSummary(Rect bounds) : base(bounds)
+        public DungeonSummary(Rect bounds) : this(MenuLabel.DUNGEON_SUMMARY, bounds) { }
+        public DungeonSummary(string label, Rect bounds) : base(bounds)
         {
+            Label = label;
             DungeonName = new MenuText("", new Loc(GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight));
             Elements.Add(DungeonName);
             MenuDiv = new MenuDivider(new Loc(GraphicsManager.MenuBG.TileWidth, GraphicsManager.MenuBG.TileHeight + LINE_HEIGHT),
@@ -40,7 +42,7 @@ namespace RogueEssence.Menu
 
                 List<MenuText> rules = new List<MenuText>();
 
-                if (zoneEntry.NoEXP)
+                if (zoneEntry.ExpPercent <= 0)
                     rules.Add(new MenuText(Text.FormatKey("ZONE_RESTRICT_EXP"), Loc.Zero));
                 if (zoneEntry.Level > -1)
                 {
@@ -69,12 +71,33 @@ namespace RogueEssence.Menu
                         rules.Add(new MenuText(Text.FormatKey("ZONE_RESTRICT_MONEY"), Loc.Zero,
                             (showRestrict && save.ActiveTeam.Money > 0) ? Color.Red : Color.White));
                     if (zoneEntry.BagRestrict > -1)
+                    {
+                        int totalRemovable = save.GetTotalRemovableItems(zoneEntry);
                         rules.Add(new MenuText((zoneEntry.BagRestrict == 0) ? Text.FormatKey("ZONE_RESTRICT_ITEM_ALL") : Text.FormatKey("ZONE_RESTRICT_ITEM", zoneEntry.BagRestrict), Loc.Zero,
-                            (showRestrict && save.ActiveTeam.GetInvCount() > zoneEntry.BagRestrict) ? Color.Red : Color.White));
+                            (showRestrict && totalRemovable > zoneEntry.BagRestrict) ? Color.Red : Color.White));
+                    }
                 }
                 if (zoneEntry.BagSize > -1)
                     rules.Add(new MenuText(Text.FormatKey("ZONE_RESTRICT_BAG", zoneEntry.BagSize), Loc.Zero,
                         (showRestrict && save.ActiveTeam.GetInvCount() > zoneEntry.BagSize) ? Color.Red : Color.White));
+
+                PriorityList<CustomRestriction> joinedRestrictions = new PriorityList<CustomRestriction>();
+                foreach (var kvPair in DataManager.Instance.UniversalEvent.CustomZoneRestrictions)
+                {
+                    joinedRestrictions.Add(kvPair.Key, kvPair.Value);
+                }
+                foreach (var kvPair in zoneEntry.CustomRestrictions)
+                {
+                    joinedRestrictions.Add(kvPair.Key, kvPair.Value);
+                }
+                foreach (var elem in joinedRestrictions)
+                {
+                    ZoneRestriction restriction = elem.Value;
+                    string text = restriction.GetDisplayName(index, zoneEntry, showRestrict);
+                    if(text.Trim() != "")
+                        rules.Add(new MenuText(text, Loc.Zero));
+                }
+                
                 if (rogue)
                 {
                     rules.Add(new MenuText(Text.FormatKey("ZONE_TRANSFER",

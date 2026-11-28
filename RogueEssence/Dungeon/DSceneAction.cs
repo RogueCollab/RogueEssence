@@ -149,59 +149,72 @@ namespace RogueEssence.Dungeon
             yield return new WaitUntil(AnimationsOver);
 
             context.PrintActionMsg();
-
-            yield break;
         }
 
         public IEnumerator<YieldInstruction> PreExecuteItem(BattleContext context)
         {
+            yield return CoroutineManager.Instance.StartCoroutine(ExpendItem(context.User, context.UsageSlot, context.ActionType));
+
+            yield return new WaitUntil(AnimationsOver);
+
+            context.PrintActionMsg();
+        }
+
+        public IEnumerator<YieldInstruction> ExpendItem(Character ownerChar, int itemSlot, BattleActionType actionType)
+        {
             //remove the item from the inventory/ground/hold
-            if (context.UsageSlot > BattleContext.EQUIP_ITEM_SLOT)
+            if (itemSlot > BattleContext.EQUIP_ITEM_SLOT)
             {
-                InvItem item = ((ExplorerTeam)context.User.MemberTeam).GetInv(context.UsageSlot);
+                InvItem item = ownerChar.MemberTeam.GetInv(itemSlot);
                 ItemData entry = (ItemData)item.GetData();
                 if (entry.MaxStack > 1 && item.Amount > 1)
+                {
+                    //TODO: Price needs to be multiplied by amount instead of dividing
+                    item.Price -= item.Price / item.Amount;
                     item.Amount--;
-                else if (entry.MaxStack < 0 && context.ActionType == BattleActionType.Item)
+                }
+                else if (entry.MaxStack < 0 && actionType == BattleActionType.Item)
                 {
                     //reusable, do nothing.
                 }
                 else
-                    ((ExplorerTeam)context.User.MemberTeam).RemoveFromInv(context.UsageSlot);
+                    ownerChar.MemberTeam.RemoveFromInv(itemSlot);
             }
-            else if (context.UsageSlot == BattleContext.EQUIP_ITEM_SLOT)
+            else if (itemSlot == BattleContext.EQUIP_ITEM_SLOT)
             {
-                InvItem item = context.User.EquippedItem;
+                InvItem item = ownerChar.EquippedItem;
                 ItemData entry = (ItemData)item.GetData();
                 if (entry.MaxStack > 1 && item.Amount > 1)
+                {
+                    //TODO: Price needs to be multiplied by amount instead of dividing
+                    item.Price -= item.Price / item.Amount;
                     item.Amount--;
-                else if (entry.MaxStack < 0 && context.ActionType == BattleActionType.Item)
+                }
+                else if (entry.MaxStack < 0 && actionType == BattleActionType.Item)
                 {
                     //reusable, do nothing.
                 }
                 else
-                    yield return CoroutineManager.Instance.StartCoroutine(context.User.DequipItem());
+                    yield return CoroutineManager.Instance.StartCoroutine(ownerChar.DequipItem());
             }
-            else if (context.UsageSlot == BattleContext.FLOOR_ITEM_SLOT)
+            else if (itemSlot == BattleContext.FLOOR_ITEM_SLOT)
             {
-                int mapSlot = ZoneManager.Instance.CurrentMap.GetItem(context.User.CharLoc);
+                int mapSlot = ZoneManager.Instance.CurrentMap.GetItem(ownerChar.CharLoc);
                 MapItem item = ZoneManager.Instance.CurrentMap.Items[mapSlot];
                 ItemData entry = DataManager.Instance.GetItem(item.Value);
                 if (entry.MaxStack > 1 && item.Amount > 1)
+                {
+                    //TODO: Price needs to be multiplied by amount instead of dividing
+                    item.Price -= item.Price / item.Amount;
                     item.Amount--;
-                else if (entry.MaxStack < 0 && context.ActionType == BattleActionType.Item)
+                }
+                else if (entry.MaxStack < 0 && actionType == BattleActionType.Item)
                 {
                     //reusable, do nothing.
                 }
                 else
                     ZoneManager.Instance.CurrentMap.Items.RemoveAt(mapSlot);
             }
-
-            yield return new WaitUntil(AnimationsOver);
-
-            context.PrintActionMsg();
-
-            yield break;
         }
 
 
@@ -463,7 +476,10 @@ namespace RogueEssence.Dungeon
                 endEmitter.SetupEmit(target.MapLoc, user.MapLoc, target.CharDir);
                 CreateAnim(endEmitter, DrawLayer.NoDraw);
                 SetScreenShake(new ScreenMover(data.HitFX.ScreenMovement));
-                yield return new WaitForFrames(GameManager.Instance.ModifyBattleSpeed(data.HitFX.Delay, target.CharLoc));
+                if (data.HitFX.AbsoluteDelay)
+                    yield return new WaitForFrames(data.HitFX.Delay);
+                else
+                    yield return new WaitForFrames(GameManager.Instance.ModifyBattleSpeed(data.HitFX.Delay, target.CharLoc));
             }
         }
 
@@ -488,7 +504,10 @@ namespace RogueEssence.Dungeon
                 fxEmitter.SetupEmit(target.CharLoc * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), user.CharLoc * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), user.CharDir);
                 CreateAnim(fxEmitter, DrawLayer.NoDraw);
                 SetScreenShake(new ScreenMover(fx.ScreenMovement));
-                yield return new WaitForFrames(GameManager.Instance.ModifyBattleSpeed(fx.Delay, target.CharLoc));
+                if (fx.AbsoluteDelay)
+                    yield return new WaitForFrames(fx.Delay);
+                else
+                    yield return new WaitForFrames(GameManager.Instance.ModifyBattleSpeed(fx.Delay, target.CharLoc));
             }
         }
         public IEnumerator<YieldInstruction> ProcessBattleFX(Loc userLoc, Loc targetLoc, Dir8 userDir, BattleFX fx)
@@ -500,7 +519,10 @@ namespace RogueEssence.Dungeon
             fxEmitter.SetupEmit(targetLoc * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), userLoc * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), userDir);
             CreateAnim(fxEmitter, DrawLayer.NoDraw);
             SetScreenShake(new ScreenMover(fx.ScreenMovement));
-            yield return new WaitForFrames(GameManager.Instance.ModifyBattleSpeed(fx.Delay, targetLoc));
+            if (fx.AbsoluteDelay)
+                yield return new WaitForFrames(fx.Delay);
+            else
+                yield return new WaitForFrames(GameManager.Instance.ModifyBattleSpeed(fx.Delay, targetLoc));
         }
 
 
@@ -569,7 +591,11 @@ namespace RogueEssence.Dungeon
                 StablePriorityQueue<int, HitboxHit> hitTargets = new StablePriorityQueue<int, HitboxHit>();
 
                 foreach (Hitbox hitbox in hitboxes)
+                {
+                    if (DiagManager.Instance.CurSettings.BattleFlow > Settings.BattleSpeed.Normal)
+                        hitbox.SkipHitQueue();
                     hitbox.UpdateHitQueue(hitTargets);
+                }
 
                 //hit each target
                 while (hitTargets.Count > 0)

@@ -11,13 +11,15 @@ namespace RogueEssence.Menu
 {
     public class AssemblyChosenMenu : SingleStripMenu
     {
-        private int teamSlot;
-        private bool assembly;
+        public int teamSlot {get; private set;}
+        public bool assembly {get; private set;}
 
-        private AssemblyMenu baseMenu;
+        public AssemblyMenu baseMenu {get; private set;}
 
-        public AssemblyChosenMenu(int teamSlot, bool assembly, AssemblyMenu baseMenu)
+        public AssemblyChosenMenu(int teamSlot, bool assembly, AssemblyMenu baseMenu) : this(MenuLabel.ASSEMBLY_CHOSEN_MENU, teamSlot, assembly, baseMenu) { }
+        public AssemblyChosenMenu(string label, int teamSlot, bool assembly, AssemblyMenu baseMenu)
         {
+            Label = label;
             this.teamSlot = teamSlot;
             this.assembly = assembly;
             this.baseMenu = baseMenu;
@@ -80,12 +82,12 @@ namespace RogueEssence.Menu
             choices.Add(new MenuTextChoice(Text.FormatKey("MENU_EXIT"), ExitAction));
 
             int choice_width = CalculateChoiceLength(choices, 72);
-            Initialize(new Loc(Math.Min(168, GraphicsManager.ScreenWidth - choice_width), 16), choice_width, choices.ToArray(), 0);
+            Initialize(new Loc(Math.Min(176, GraphicsManager.ScreenWidth - choice_width), 16), choice_width, choices.ToArray(), 0);
         }
 
         private void SummaryAction()
         {
-            MenuManager.Instance.AddMenu(new MemberFeaturesMenu(teamSlot, assembly, DataManager.Instance.Save.ActiveTeam.Assembly.Count > 0), false);
+            MenuManager.Instance.AddMenu(new MemberFeaturesMenu(DataManager.Instance.Save.ActiveTeam, teamSlot, assembly, DataManager.Instance.Save.ActiveTeam.Assembly.Count > 0, false), false);
         }
 
         private void JoinAction()

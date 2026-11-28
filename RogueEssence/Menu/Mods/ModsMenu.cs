@@ -2,12 +2,7 @@
 using Microsoft.Xna.Framework.Graphics;
 using RogueEssence.Content;
 using RogueElements;
-using RogueEssence.Data;
-using System.IO;
 using Microsoft.Xna.Framework;
-using System.Linq;
-using System.Xml;
-using System;
 
 namespace RogueEssence.Menu
 {
@@ -20,8 +15,10 @@ namespace RogueEssence.Menu
 
         ModMiniSummary modSummary;
 
-        public ModsMenu()
+        public ModsMenu() : this(MenuLabel.MODS_MENU) { }
+        public ModsMenu(string label)
         {
+            Label = label;
             mods = PathMod.GetEligibleMods(PathMod.ModType.Mod);
             modStatus = new bool[mods.Count];
 
@@ -80,7 +77,7 @@ namespace RogueEssence.Menu
             for (int ii = 0; ii < modStatus.Length; ii++)
             {
                 if (modStatus[ii])
-                    chosenMods.Add(PathMod.GetModDetails(PathMod.FromExe(mods[ii].Path)));
+                    chosenMods.Add(PathMod.GetModDetails(PathMod.FromApp(mods[ii].Path)));
             }
 
             List<int> loadOrder = new List<int>();

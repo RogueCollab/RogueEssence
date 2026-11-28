@@ -12,11 +12,13 @@ namespace RogueEssence.Menu
     public class ItemChosenMenu : SingleStripMenu
     {
 
-        private int slot;
-        private bool held;
+        public int slot {get; private set;}
+        public bool held {get; private set;}
 
-        public ItemChosenMenu(int slot, bool held)
+        public ItemChosenMenu(int slot, bool held) : this(MenuLabel.ITEM_CHOSEN_MENU ,slot, held) { }
+        public ItemChosenMenu(string label, int slot, bool held)
         {
+            Label = label;
             this.slot = slot;
             this.held = held;
 
@@ -236,7 +238,7 @@ namespace RogueEssence.Menu
 
         private void SwapAction()
         {
-            MenuManager.Instance.AddMenu(new ItemMenu(slot), false);
+            MenuManager.Instance.AddMenu(new ItemMenu(MenuLabel.INVENTORY_MENU_REPLACE, slot), false);
         }
         private void GiveAction()
         {

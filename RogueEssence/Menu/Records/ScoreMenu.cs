@@ -15,8 +15,11 @@ namespace RogueEssence.Menu
         private string chosenZone;
         private string highlightedPath;
 
-        public ScoreMenu(Dictionary<string, List<RecordHeaderData>> scoreDict, string chosenZone, string highlightedPath)
+        public ScoreMenu(Dictionary<string, List<RecordHeaderData>> scoreDict, string chosenZone, string highlightedPath) :
+            this(MenuLabel.SCORE_MENU, scoreDict, chosenZone, highlightedPath) { }
+        public ScoreMenu(string label, Dictionary<string, List<RecordHeaderData>> scoreDict, string chosenZone, string highlightedPath)
         {
+            Label = label;
             this.scoreDict = scoreDict;
             this.chosenZone = chosenZone;
             this.highlightedPath = highlightedPath;
@@ -39,9 +42,11 @@ namespace RogueEssence.Menu
                 Scores[ii * 3 + 2] = new MenuText(scores[ii].Score.ToString(),
                 new Loc(Bounds.Width - GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * ii + TitledStripMenu.TITLE_OFFSET), DirV.Up, DirH.Right, color);
             }
+
+            base.Initialize();
         }
 
-        public override IEnumerable<IMenuElement> GetElements()
+        protected override IEnumerable<IMenuElement> GetDrawElements()
         {
             yield return Title;
             yield return Div;

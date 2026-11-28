@@ -23,6 +23,8 @@ namespace RogueEssence.Ground
 
         protected List<(IDrawableSprite sprite, Loc viewOffset)> objectDraw;
 
+        protected List<(IDrawableSprite sprite, Loc viewOffset)> frontDraw;
+
         protected List<(IDrawableSprite sprite, Loc viewOffset)> foregroundDraw;
 
         /// <summary>
@@ -40,18 +42,59 @@ namespace RogueEssence.Ground
 
             groundDraw = new List<(IDrawableSprite, Loc)>();
             objectDraw = new List<(IDrawableSprite, Loc)>();
+            frontDraw = new List<(IDrawableSprite, Loc)>();
             foregroundDraw = new List<(IDrawableSprite, Loc)>();
             groundObjectDraw = new List<(GroundEntity sprite, Loc viewOffset)>();
 
             ZoomChanged();
         }
 
+        protected void dispose()
+        {
+            if (gameScreen != null)
+                gameScreen.Dispose();
+        }
+
         public void ZoomChanged()
         {
+            if (gameScreen != null)
+                gameScreen.Dispose();
             int zoomMult = Math.Min(GraphicsManager.WindowZoom, (int)Math.Max(1, 1 / GraphicsManager.Zoom.GetScale()));
             gameScreen = new RenderTarget2D(GraphicsManager.GraphicsDevice,
                 GraphicsManager.ScreenWidth * zoomMult, GraphicsManager.ScreenHeight * zoomMult,
                 false, GraphicsManager.GraphicsDevice.PresentationParameters.BackBufferFormat, DepthFormat.Depth24);
+        }
+
+        protected bool Screenshotting;
+
+        protected RenderTarget2D screenshotScreen;
+        public void Screenshot()
+        {
+            Screenshotting = true;
+            screenshotScreen = new RenderTarget2D(GraphicsManager.GraphicsDevice,
+                ZoneManager.Instance.CurrentGround.GroundWidth, ZoneManager.Instance.CurrentGround.GroundHeight,
+                false, GraphicsManager.GraphicsDevice.PresentationParameters.BackBufferFormat, DepthFormat.Depth24);
+        }
+
+        public void BeginScreenshot()
+        {
+            if (Screenshotting)
+            {
+                GraphicsManager.GraphicsDevice.SetRenderTarget(screenshotScreen);
+                ViewRect = new Rect(Loc.Zero, ZoneManager.Instance.CurrentGround.GroundSize);
+                viewTileRect = new Rect(Loc.Zero, ZoneManager.Instance.CurrentGround.Size);
+            }
+        }
+
+        public void ProcessScreenshot()
+        {
+            if (Screenshotting)
+            {
+                GraphicsManager.SaveScreenshot(screenshotScreen);
+                screenshotScreen.Dispose();
+                screenshotScreen = null;
+                Screenshotting = false;
+            }
         }
 
         public override void Begin()
@@ -64,6 +107,13 @@ namespace RogueEssence.Ground
         {
             base.UpdateMeta();
             InputManager input = GameManager.Instance.MetaInputManager;
+
+            if (input.JustPressed(FrameInput.InputType.Screenshot))
+            {
+                GameManager.Instance.SE("Menu/Skip");
+                Screenshot();
+            }
+
             MouseLoc = input.MouseLoc;
         }
 
@@ -115,14 +165,16 @@ namespace RogueEssence.Ground
             if (ZoneManager.Instance.CurrentGround != null)
             {
                 GraphicsManager.GraphicsDevice.SetRenderTarget(gameScreen);
-
                 GraphicsManager.GraphicsDevice.Clear(Color.Transparent);
+
+                BeginScreenshot();
 
                 Matrix matrix = Matrix.CreateScale(new Vector3(drawScale, drawScale, 1));
                 spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, matrix);
 
                 groundDraw.Clear();
                 objectDraw.Clear();
+                frontDraw.Clear();
                 foregroundDraw.Clear();
                 groundObjectDraw.Clear();
 
@@ -130,6 +182,7 @@ namespace RogueEssence.Ground
 
                 spriteBatch.End();
 
+                ProcessScreenshot();
 
                 GraphicsManager.GraphicsDevice.SetRenderTarget(GameManager.Instance.GameScreen);
 
@@ -176,7 +229,7 @@ namespace RogueEssence.Ground
                 if (layer.Visible)
                 {
                     foreach (IDrawableSprite effect in layer.Anims)
-                        AddRelevantDraw((layer.Layer == DrawLayer.Top) ? foregroundDraw : groundDraw, wrapped, ZoneManager.Instance.CurrentGround.GroundSize, effect);
+                        AddRelevantDraw((layer.Layer == DrawLayer.Top) ? frontDraw : groundDraw, wrapped, ZoneManager.Instance.CurrentGround.GroundSize, effect);
                 }
             }
             foreach (IDrawableSprite effect in Anims[(int)DrawLayer.Bottom])
@@ -246,12 +299,12 @@ namespace RogueEssence.Ground
 
             //draw effects in top
             foreach (BaseAnim effect in Anims[(int)DrawLayer.Front])
-                AddRelevantDraw(objectDraw, wrapped, ZoneManager.Instance.CurrentGround.GroundSize, effect);
+                AddRelevantDraw(frontDraw, wrapped, ZoneManager.Instance.CurrentGround.GroundSize, effect);
 
             charIndex = 0;
-            while (charIndex < objectDraw.Count)
+            while (charIndex < frontDraw.Count)
             {
-                objectDraw[charIndex].sprite.Draw(spriteBatch, objectDraw[charIndex].viewOffset);
+                frontDraw[charIndex].sprite.Draw(spriteBatch, frontDraw[charIndex].viewOffset);
                 charIndex++;
             }
 
@@ -291,9 +344,9 @@ namespace RogueEssence.Ground
                 Loc loc = ScreenCoordsToGroundCoords(MouseLoc);
                 Loc blockLoc = ScreenCoordsToBlockCoords(MouseLoc);
                 Loc tileLoc = ScreenCoordsToMapCoords(MouseLoc);
-                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 82, String.Format("Mouse  X:{0:D3} Y:{1:D3}", loc.X, loc.Y), null, DirV.Up, DirH.Left, Color.White);
-                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 92, String.Format("M Wall X:{0:D3} Y:{1:D3}", blockLoc.X, blockLoc.Y), null, DirV.Up, DirH.Left, Color.White);
-                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 102, String.Format("M Tile X:{0:D3} Y:{1:D3}", tileLoc.X, tileLoc.Y), null, DirV.Up, DirH.Left, Color.White);
+                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 112, String.Format("MOUSE  X:{0:D3} Y:{1:D3}", loc.X, loc.Y), null, DirV.Up, DirH.Left, Color.White);
+                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 122, String.Format("M WALL X:{0:D3} Y:{1:D3}", blockLoc.X, blockLoc.Y), null, DirV.Up, DirH.Left, Color.White);
+                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 132, String.Format("M TILE X:{0:D3} Y:{1:D3}", tileLoc.X, tileLoc.Y), null, DirV.Up, DirH.Left, Color.White);
             }
         }
 

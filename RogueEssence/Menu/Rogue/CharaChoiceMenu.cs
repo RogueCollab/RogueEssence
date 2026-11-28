@@ -15,6 +15,9 @@ namespace RogueEssence.Menu
 
         private const int SLOTS_PER_PAGE = 12;
         
+        /// <summary>
+        /// The slot chosen out of the Choosable forms, not actual slot in the form list
+        /// </summary>
         public int FormSetting;
         public string SkinSetting;
         public Gender GenderSetting;
@@ -25,8 +28,10 @@ namespace RogueEssence.Menu
         private List<string> startChars;
         private RogueConfig config;
 
-        public CharaChoiceMenu(RogueConfig config)
+        public CharaChoiceMenu(RogueConfig config) : this(MenuLabel.ROGUE_CHAR_MENU, config) { }
+        public CharaChoiceMenu(string label, RogueConfig config)
         {
+            Label = label;
             this.config = config;
             GenderSetting = Gender.Unknown;
             SkinSetting = DataManager.Instance.DefaultSkin;

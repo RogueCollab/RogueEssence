@@ -2,9 +2,9 @@
 using System.Collections.Generic;
 using RogueEssence.LevelGen;
 using RogueEssence.Dungeon;
-using RogueEssence.Script;
 using System.Runtime.Serialization;
 using RogueEssence.Dev;
+using RogueElements;
 
 namespace RogueEssence.Data
 {
@@ -30,7 +30,7 @@ namespace RogueEssence.Data
 
     public interface IZoneData : IEntryData
     {
-        bool NoEXP { get; set; }
+        int ExpPercent { get; set; }
         int Level { get; set; }
         bool TeamRestrict { get; set; }
         int TeamSize { get; set; }
@@ -58,7 +58,14 @@ namespace RogueEssence.Data
         /// <summary>
         /// Turn on to disable EXP gain in the dungeon.
         /// </summary>
+        [NonEdited]
         public bool NoEXP { get; set; }
+
+        /// <summary>
+        /// Percent to multiply EXP gain for the dungeon.
+        /// 0 means no EXP.
+        /// </summary>
+        public int ExpPercent { get; set; }
 
         /// <summary>
         /// The recommended level to face the dungeon.
@@ -73,6 +80,7 @@ namespace RogueEssence.Data
         /// <summary>
         /// Turn on to keep the teams moveset during level restrictions.
         /// </summary>
+        [SharedRow]
         public bool KeepSkills { get; set; }
         
         /// <summary>
@@ -96,9 +104,20 @@ namespace RogueEssence.Data
         public int BagRestrict { get; set; }
 
         /// <summary>
+        /// Exempts Treasure items from BagRestrict limit
+        /// </summary>
+        public bool KeepTreasure { get; set; }
+
+        /// <summary>
         /// Forces the bag's maximum size.
         /// </summary>
         public int BagSize { get; set; }
+        /// <summary>
+        /// List of custom restrictions that are applied to the dungeon using scripts.
+        /// Pre-save restrictions are always applied before post-save restrictions, following the priority order.
+        /// </summary>
+        [ListCollapse]
+        public PriorityList<CustomRestriction> CustomRestrictions { get; set; }
 
         /// <summary>
         /// Turn this on for the zone to remember map layouts and load the old state when returning to the floor.
@@ -125,7 +144,7 @@ namespace RogueEssence.Data
                     totalFloors += structure.FloorCount;
             }
             ZoneEntrySummary summary = new ZoneEntrySummary(Name, Released, Comment);
-            summary.NoEXP = NoEXP;
+            summary.ExpPercent = ExpPercent;
             summary.Level = Level;
             summary.LevelCap = LevelCap;
             summary.KeepSkills = KeepSkills;
@@ -133,10 +152,15 @@ namespace RogueEssence.Data
             summary.TeamSize = TeamSize;
             summary.MoneyRestrict = MoneyRestrict;
             summary.BagRestrict = BagRestrict;
+            summary.KeepTreasure = KeepTreasure;
             summary.BagSize = BagSize;
             summary.Rescues = Rescues;
             summary.CountedFloors = totalFloors;
             summary.Rogue = Rogue;
+            foreach (var pair in CustomRestrictions)
+            {
+                summary.CustomRestrictions.Add(pair.Key, pair.Value);
+            }
             summary.Grounds.AddRange(GroundMaps);
             for (int ii = 0; ii < Segments.Count; ii++)
             {
@@ -173,6 +197,7 @@ namespace RogueEssence.Data
             Name = new LocalText();
             Comment = "";
 
+            ExpPercent = 100;
             Level = -1;
             TeamSize = -1;
             BagRestrict = -1;
@@ -180,6 +205,7 @@ namespace RogueEssence.Data
 
             Segments = new List<ZoneSegmentBase>();
             GroundMaps = new List<string>();
+            CustomRestrictions = new PriorityList<CustomRestriction>();
         }
 
         public string GetColoredName()
@@ -193,7 +219,7 @@ namespace RogueEssence.Data
             Zone zone = new Zone(seed, zoneIndex);
             zone.Name = Name;
 
-            zone.NoEXP = NoEXP;
+            zone.ExpPercent = ExpPercent;
             zone.Level = Level;
             zone.LevelCap = LevelCap;
             zone.KeepSkills = KeepSkills;
@@ -201,6 +227,7 @@ namespace RogueEssence.Data
             zone.TeamSize = TeamSize;
             zone.MoneyRestrict = MoneyRestrict;
             zone.BagRestrict = BagRestrict;
+            zone.KeepTreasure = KeepTreasure;
             zone.BagSize = BagSize;
             zone.Persistent = Persistent;
 
@@ -210,13 +237,23 @@ namespace RogueEssence.Data
             return zone;
         }
 
+        [OnDeserialized]
+        internal void OnDeserializedMethod(StreamingContext context)
+        {
+            //TODO: remove on v1.1
+            if (Serializer.OldVersion < new Version(0, 7, 22))
+            {
+                if (!NoEXP)
+                    ExpPercent = 100;
+            }
+        }
     }
 
 
     [Serializable]
     public class ZoneEntrySummary : EntrySummary
     {
-        public bool NoEXP;
+        public int ExpPercent;
         public int Level;
         public bool LevelCap;
         public bool KeepSkills;
@@ -224,9 +261,11 @@ namespace RogueEssence.Data
         public int TeamSize;
         public bool MoneyRestrict;
         public int BagRestrict;
+        public bool KeepTreasure;
         public int BagSize;
         public int Rescues;
         public int CountedFloors;
+        public PriorityList<CustomRestriction> CustomRestrictions;
         public RogueStatus Rogue;
         public List<string> Grounds;
         public List<HashSet<int>> Maps;
@@ -235,6 +274,7 @@ namespace RogueEssence.Data
         {
             Grounds = new List<string>();
             Maps = new List<HashSet<int>>();
+            CustomRestrictions = new PriorityList<CustomRestriction>();
         }
 
         public ZoneEntrySummary(LocalText name, bool released, string comment)
@@ -242,6 +282,14 @@ namespace RogueEssence.Data
         {
             Grounds = new List<string>();
             Maps = new List<HashSet<int>>();
+            CustomRestrictions = new PriorityList<CustomRestriction>();
+        }
+
+        public int GetFloorCount(int segidx)
+        {
+            if (Maps[segidx] == null)
+                return -1;
+            return Maps[segidx].Count;
         }
 
         public bool SegLocValid(SegLoc segLoc)

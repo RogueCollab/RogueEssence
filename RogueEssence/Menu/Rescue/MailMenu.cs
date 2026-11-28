@@ -4,7 +4,6 @@ using System.IO;
 using RogueElements;
 using RogueEssence.Data;
 using RogueEssence.Content;
-using Microsoft.Xna.Framework;
 
 namespace RogueEssence.Menu
 {
@@ -20,12 +19,14 @@ namespace RogueEssence.Menu
         private string[] files;
         private bool sosMode;
 
-        public MailMenu(bool sosMode, OnChoosePath action)
+        public MailMenu(bool sosMode, OnChoosePath action) : this(MenuLabel.MAIL_MENU, sosMode, action) { }
+        public MailMenu(string label, bool sosMode, OnChoosePath action)
         {
+            Label = label;
             this.sosMode = sosMode;
             this.action = action;
 
-            string parentPath = sosMode ? PathMod.NoMod(DataManager.RESCUE_IN_PATH + DataManager.SOS_FOLDER) : PathMod.NoMod(DataManager.RESCUE_OUT_PATH + DataManager.AOK_FOLDER);
+            string parentPath = sosMode ? PathMod.FromApp(DataManager.RESCUE_IN_PATH + DataManager.SOS_FOLDER) : PathMod.FromApp(DataManager.RESCUE_OUT_PATH + DataManager.AOK_FOLDER);
             files = Directory.GetFiles(parentPath, "*" + (sosMode ? DataManager.SOS_EXTENSION : DataManager.AOK_EXTENSION));
             List<MenuChoice> flatChoices = new List<MenuChoice>();
             for (int ii = 0; ii < files.Length; ii++)
@@ -53,7 +54,7 @@ namespace RogueEssence.Menu
                 mail = DataManager.LoadRescueMail(fileName) as SOSMail;
                 if (mail != null)
                 {
-                    List<ModVersion> curVersions = PathMod.GetModVersion();
+                    List<ModVersion> curVersions = PathMod.GetModVersionList();
                     List<ModDiff> versionDiff = PathMod.DiffModVersions(mail.DefeatedVersion, curVersions);
                     if (versionDiff.Count > 0)
                     {
@@ -72,7 +73,7 @@ namespace RogueEssence.Menu
 
             MenuManager.Instance.RemoveMenu();
 
-            string parentPath = sosMode ? PathMod.NoMod(DataManager.RESCUE_IN_PATH + DataManager.SOS_FOLDER) : PathMod.NoMod(DataManager.RESCUE_OUT_PATH + DataManager.AOK_FOLDER);
+            string parentPath = sosMode ? PathMod.FromApp(DataManager.RESCUE_IN_PATH + DataManager.SOS_FOLDER) : PathMod.FromApp(DataManager.RESCUE_OUT_PATH + DataManager.AOK_FOLDER);
             files = Directory.GetFiles(parentPath, "*" + (sosMode ? DataManager.SOS_EXTENSION : DataManager.AOK_EXTENSION));
 
             if (files.Length > 0)

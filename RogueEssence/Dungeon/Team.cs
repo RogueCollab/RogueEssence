@@ -218,14 +218,16 @@ namespace RogueEssence.Dungeon
             bool update = false;
             if (oldItem != null)
             {
-                ItemData itemEntry = DataManager.Instance.GetItem(oldItem.ID);
-                if (itemEntry.BagEffect)
+                EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Item];
+                ItemEntrySummary summary = (ItemEntrySummary)idx.Get(oldItem.ID);
+                if (summary.BagEffect)
                     update = true;
             }
             if (newItem != null)
             {
-                ItemData itemEntry = DataManager.Instance.GetItem(newItem.ID);
-                if (itemEntry.BagEffect)
+                EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Item];
+                ItemEntrySummary summary = (ItemEntrySummary)idx.Get(newItem.ID);
+                if (summary.BagEffect)
                     update = true;
             }
             if (oldItem == null && newItem == null)
@@ -244,26 +246,56 @@ namespace RogueEssence.Dungeon
         /// </summary>
         public void SortItems()
         {
+            Dictionary<int, int> mapping = GetSortMapping(false);
             List<InvItem> newInv = new List<InvItem>();
             //for each inv item
             for (int kk = 0; kk < inventory.Count; kk++)
             {
-                //find its new place
-                for (int ii = newInv.Count; ii >= 0; ii--)
-                {
-                    if (ii == 0 || succeedsInvItem(inventory[kk], newInv[ii - 1]))
-                    {
-                        newInv.Insert(ii, inventory[kk]);
-                        break;
-                    }
-                }
+                //find its place on the old list and put in new one
+                newInv.Add(inventory[mapping[kk]]);
             }
             inventory = newInv;
         }
 
+        /// <summary>
+        /// Checks the current order of items and returns a dictionary that maps their current positions with the sorted ones.<br/>
+        /// It is important to note that this function does NOT actually sort the inventory. It only calculates a preview.<br/>
+        /// Keys: sorted order; Values: current order.
+        /// If swap is true, keys and values will be swapped with each other before returning.
+        /// </summary>
+        public Dictionary<int, int> GetSortMapping(bool swap)
+        {
+            List<int> newToOld = new List<int>();
+            //for each inv item
+            for (int kk = 0; kk < inventory.Count; kk++)
+            {
+                //find its new place
+                for (int ii = newToOld.Count; ii >= 0; ii--)
+                {
+                    if (ii == 0 || succeedsInvItem(inventory[kk], inventory[newToOld[ii - 1]]))
+                    {
+                        newToOld.Insert(ii, kk);
+                        break;
+                    }
+                }
+            }
+            Dictionary<int, int> ret = new Dictionary<int, int>();
+            if (swap)
+            {
+                for (int ii = 0; ii < newToOld.Count; ii++)
+                    ret[newToOld[ii]] = ii;
+            }
+            else
+            {
+                for (int ii = 0; ii < newToOld.Count; ii++)
+                    ret[ii] = newToOld[ii];
+            }
+            return ret;
+        }
+
         private bool succeedsInvItem(InvItem inv1, InvItem inv2)
         {
-            return DataManager.Instance.DataIndices[DataManager.DataType.Item].CompareWithSort(inv1.ID, inv2.ID) > 0;
+            return DataManager.Instance.DataIndices[DataManager.DataType.Item].CompareWithSort(inv1.ID, inv2.ID) >= 0;
         }
 
         public int GetInvValue()
@@ -381,6 +413,13 @@ namespace RogueEssence.Dungeon
         public int Fame;
         public int RankExtra;
 
+        /// <summary>
+        /// When a character is temporarily set to a level, a backup of the character pre-reset is created and added to this list.
+        /// The resetted character will carry a reference to its backup's index in this list.
+        /// It will be used when levels are restored.
+        /// </summary>
+        public List<CharData> BackupList;
+
         public ExplorerTeam() : this(true)
         { }
         [JsonConstructor]
@@ -389,6 +428,7 @@ namespace RogueEssence.Dungeon
             Assembly = new EventedList<Character>();
             BoxStorage = new List<InvItem>();
             Storage = new Dictionary<string, int>();
+            BackupList = new List<CharData>();
 
             if (initEvents)
                 setMemberEvents();
@@ -565,7 +605,7 @@ namespace RogueEssence.Dungeon
                 if (Storage.GetValueOrDefault(key, 0) > 0)
                 {
                     if (DataManager.Instance.DataIndices[DataManager.DataType.Item].ContainsKey(key))
-                        invValue += DataManager.Instance.GetItem(key).Price;
+                        invValue += DataManager.Instance.GetItem(key).Price * Storage[key];
                 }
             }
             return invValue;
@@ -590,9 +630,9 @@ namespace RogueEssence.Dungeon
                 character.BaseForm.Gender = dex.Forms[formData.Form].RollGender(rand);
             
             if (String.IsNullOrEmpty(intrinsic))
-                character.BaseIntrinsics[0] = formEntry.RollIntrinsic(rand, 2);
+                character.SetBaseIntrinsic(formEntry.RollIntrinsic(rand, 2));
             else
-                character.BaseIntrinsics[0] = intrinsic;
+                character.SetBaseIntrinsic(intrinsic);
 
             if (personality == -1)
                 character.Discriminator = rand.Next();
@@ -676,6 +716,22 @@ namespace RogueEssence.Dungeon
             foreach (Character player in Assembly)
                 player.LoadLua();
         }
+
+        public void MakeBackup(bool assembly, int idx)
+        {
+            CharData backup;
+            if (!assembly)
+            {
+                Players[idx].BackRef = new TempCharBackRef(BackupList.Count);
+                backup = new CharData(Players[idx]);
+            }
+            else
+            {
+                Assembly[idx].BackRef = new TempCharBackRef(BackupList.Count);
+                backup = new CharData(Assembly[idx]);
+            }
+            BackupList.Add(backup);
+        }
     }
 
     [Serializable]
@@ -696,12 +752,10 @@ namespace RogueEssence.Dungeon
     [Serializable]
     public struct TempCharBackRef
     {
-        public bool Assembly;
         public int Index;
 
-        public TempCharBackRef(bool assembly, int index)
+        public TempCharBackRef(int index)
         {
-            Assembly = assembly;
             Index = index;
         }
     }

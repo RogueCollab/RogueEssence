@@ -95,6 +95,26 @@ namespace RogueEssence.Data
             Verifying
         }
 
+        public enum SavePolicy
+        {
+            FileDiff,
+            File,
+            Diff
+        }
+
+        public enum ModStatus
+        {
+            Base,
+            Added,
+            Modded,
+            DiffModded
+        }
+        public enum SightBorder
+        {
+            Square = 0,
+            Circle = 1
+        }
+
         private static DataManager instance;
         public static void InitInstance()
         {
@@ -109,6 +129,7 @@ namespace RogueEssence.Data
         public const string MAP_PATH = DATA_PATH + MAP_FOLDER;
         public const string GROUND_PATH = DATA_PATH + GROUND_FOLDER;
         public const string DATA_EXT = ".json";
+        public const string PATCH_EXT = ".jsonpatch";
         public const string MAP_EXT = ".rsmap";
         public const string GROUND_EXT = ".rsground";
 
@@ -220,6 +241,43 @@ namespace RogueEssence.Data
         /// </summary>
         public string DefaultSkin;
 
+        public string GetDefaultData(DataManager.DataType dataType)
+        {
+            switch (dataType)
+            {
+                case DataType.Monster:
+                    return DefaultMonster;
+                case DataType.Skill:
+                    return DefaultSkill;
+                case DataType.Intrinsic:
+                    return DefaultIntrinsic;
+                case DataType.MapStatus:
+                    return DefaultMapStatus;
+                case DataType.Element:
+                    return DefaultElement;
+                case DataType.Tile:
+                    return DefaultTile;
+                case DataType.Zone:
+                    return DefaultZone;
+                case DataType.Rank:
+                    return DefaultRank;
+                case DataType.AI:
+                    return DefaultAI;
+                case DataType.Skin:
+                    return DefaultSkin;
+            }
+
+            //Item
+            //Status
+            //Terrain
+            //Emote
+            //AutoTile
+            //GrowthGroup
+            //SkillGroup
+
+            return "";
+        }
+
         /// <summary>
         /// The terrain ID considered to be universally "floor" in random dungeon generation
         /// </summary>
@@ -234,8 +292,13 @@ namespace RogueEssence.Data
         /// The terrain ID considered to be universally "unbreakable" in random dungeon generation
         /// </summary>
         public string GenUnbreakable;
+
+        /// <summary>
+        /// The shape of the sight radius.
+        /// </summary>
+        public SightBorder SightShape;
         
-        public UniversalActiveEffect UniversalEvent;
+        public UniversalBaseEffect UniversalEvent;
         
         public TypeDict<BaseData> UniversalData;
 
@@ -274,22 +337,22 @@ namespace RogueEssence.Data
         {
             if (!Directory.Exists(PathMod.ModSavePath(SAVE_PATH)))
                 Directory.CreateDirectory(PathMod.ModSavePath(SAVE_PATH));
-            if (!Directory.Exists(PathMod.NoMod(ROGUE_PATH)))
-                Directory.CreateDirectory(PathMod.NoMod(ROGUE_PATH));
+            if (!Directory.Exists(PathMod.ModSavePath(ROGUE_PATH)))
+                Directory.CreateDirectory(PathMod.ModSavePath(ROGUE_PATH));
             if (!Directory.Exists(PathMod.ModSavePath(REPLAY_PATH)))
                 Directory.CreateDirectory(PathMod.ModSavePath(REPLAY_PATH));
 
-            if (!Directory.Exists(PathMod.NoMod(RESCUE_IN_PATH + SOS_FOLDER)))
-                Directory.CreateDirectory(PathMod.NoMod(RESCUE_IN_PATH + SOS_FOLDER));
+            if (!Directory.Exists(PathMod.FromApp(RESCUE_IN_PATH + SOS_FOLDER)))
+                Directory.CreateDirectory(PathMod.FromApp(RESCUE_IN_PATH + SOS_FOLDER));
 
-            if (!Directory.Exists(PathMod.NoMod(RESCUE_IN_PATH + AOK_FOLDER)))
-                Directory.CreateDirectory(PathMod.NoMod(RESCUE_IN_PATH + AOK_FOLDER));
+            if (!Directory.Exists(PathMod.FromApp(RESCUE_IN_PATH + AOK_FOLDER)))
+                Directory.CreateDirectory(PathMod.FromApp(RESCUE_IN_PATH + AOK_FOLDER));
 
-            if (!Directory.Exists(PathMod.NoMod(RESCUE_OUT_PATH + SOS_FOLDER)))
-                Directory.CreateDirectory(PathMod.NoMod(RESCUE_OUT_PATH + SOS_FOLDER));
+            if (!Directory.Exists(PathMod.FromApp(RESCUE_OUT_PATH + SOS_FOLDER)))
+                Directory.CreateDirectory(PathMod.FromApp(RESCUE_OUT_PATH + SOS_FOLDER));
 
-            if (!Directory.Exists(PathMod.NoMod(RESCUE_OUT_PATH + AOK_FOLDER)))
-                Directory.CreateDirectory(PathMod.NoMod(RESCUE_OUT_PATH + AOK_FOLDER));
+            if (!Directory.Exists(PathMod.FromApp(RESCUE_OUT_PATH + AOK_FOLDER)))
+                Directory.CreateDirectory(PathMod.FromApp(RESCUE_OUT_PATH + AOK_FOLDER));
 
 
             MsgLog = new List<string>();
@@ -318,33 +381,22 @@ namespace RogueEssence.Data
 
         public void InitBase()
         {
-            HealFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "Heal" + DATA_EXT));
-            RestoreChargeFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "RestoreCharge" + DATA_EXT));
-            LoseChargeFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "LoseCharge" + DATA_EXT));
-            NoChargeFX = LoadData<EmoteFX>(PathMod.ModPath(FX_PATH + "NoCharge" + DATA_EXT));
-            ElementFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "Element" + DATA_EXT));
-            IntrinsicFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "Intrinsic" + DATA_EXT));
-            SendHomeFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "SendHome" + DATA_EXT));
-            ItemLostFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "ItemLost" + DATA_EXT));
-            WarpFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "Warp" + DATA_EXT));
-            KnockbackFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "Knockback" + DATA_EXT));
-            JumpFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "Jump" + DATA_EXT));
-            ThrowFX = LoadData<BattleFX>(PathMod.ModPath(FX_PATH + "Throw" + DATA_EXT));
+            HealFX = LoadData<BattleFX>(FX_PATH, "Heal", DATA_EXT);
+            RestoreChargeFX = LoadData<BattleFX>(FX_PATH, "RestoreCharge", DATA_EXT);
+            LoseChargeFX = LoadData<BattleFX>(FX_PATH, "LoseCharge", DATA_EXT);
+            NoChargeFX = LoadData<EmoteFX>(FX_PATH, "NoCharge", DATA_EXT);
+            ElementFX = LoadData<BattleFX>(FX_PATH, "Element", DATA_EXT);
+            IntrinsicFX = LoadData<BattleFX>(FX_PATH, "Intrinsic", DATA_EXT);
+            SendHomeFX = LoadData<BattleFX>(FX_PATH, "SendHome", DATA_EXT);
+            ItemLostFX = LoadData<BattleFX>(FX_PATH, "ItemLost", DATA_EXT);
+            WarpFX = LoadData<BattleFX>(FX_PATH, "Warp", DATA_EXT);
+            KnockbackFX = LoadData<BattleFX>(FX_PATH, "Knockback", DATA_EXT);
+            JumpFX = LoadData<BattleFX>(FX_PATH, "Jump", DATA_EXT);
+            ThrowFX = LoadData<BattleFX>(FX_PATH, "Throw", DATA_EXT);
 
+            UniversalEvent = LoadData<UniversalBaseEffect>(DATA_PATH, "Universal", DATA_EXT);
 
-            Version oldVersion = DevHelper.GetVersion(PathMod.ModPath(DATA_PATH + "Universal" + DATA_EXT));
-            //TODO: Created v0.7.14, delete on v1.1
-            if (oldVersion < new Version(0, 7, 14))
-            {
-                object data = DataManager.LoadData<ActiveEffect>(PathMod.ModPath(DataManager.DATA_PATH + "Universal" + DataManager.DATA_EXT));
-                UniversalActiveEffect universalActiveEffect = new UniversalActiveEffect();
-                universalActiveEffect.AddOther((ActiveEffect)data);
-                UniversalEvent = universalActiveEffect;
-            }
-            else
-                UniversalEvent = LoadData<UniversalActiveEffect>(PathMod.ModPath(DATA_PATH + "Universal" + DATA_EXT));
-
-            UniversalData = LoadData<TypeDict<BaseData>>(PathMod.ModPath(MISC_PATH + "Index" + DATA_EXT));
+            UniversalData = LoadData<TypeDict<BaseData>>(MISC_PATH, "Index", DATA_EXT);
             LoadStartParams();
         }
 
@@ -476,7 +528,7 @@ namespace RogueEssence.Data
             {
                 try
                 {
-                    BaseData data = LoadData<BaseData>(PathMod.ModPath(MISC_PATH + baseData.FileName + DATA_EXT));
+                    BaseData data = LoadData<BaseData>(MISC_PATH, baseData.FileName, DATA_EXT);
                     UniversalData.Set(data);
                 }
                 catch
@@ -551,6 +603,9 @@ namespace RogueEssence.Data
                     GenFloor = xmldoc.DocumentElement.SelectSingleNode("GenFloor").InnerText;
                     GenWall = xmldoc.DocumentElement.SelectSingleNode("GenWall").InnerText;
                     GenUnbreakable = xmldoc.DocumentElement.SelectSingleNode("GenUnbreakable").InnerText;
+
+                    XmlNode sightBounds = xmldoc.DocumentElement.SelectSingleNode("SightShape");
+                    SightShape = Enum.Parse<SightBorder>(sightBounds.InnerText);
                     return;
                 }
                 catch (Exception ex)
@@ -619,6 +674,7 @@ namespace RogueEssence.Data
                 docNode.AppendInnerTextChild(xmldoc, "GenFloor", GenFloor.ToString());
                 docNode.AppendInnerTextChild(xmldoc, "GenWall", GenWall.ToString());
                 docNode.AppendInnerTextChild(xmldoc, "GenUnbreakable", GenUnbreakable.ToString());
+                docNode.AppendInnerTextChild(xmldoc, "SightShape", SightShape.ToString());
 
                 xmldoc.Save(path);
             }
@@ -646,7 +702,7 @@ namespace RogueEssence.Data
         /// <summary>
         /// Index paths are modified like mods.  However, if multiple mods have conflicting indices, a combined index must be generated.
         /// </summary>
-        /// <param name="basePath"></param>
+        /// <param name="type"></param>
         /// <returns></returns>
         public static EntryDataIndex GetIndex(DataType type)
         {
@@ -685,7 +741,7 @@ namespace RogueEssence.Data
                     foreach ((Guid, EntrySummary) tuple in DataIndices[type].IterateKey(key))
                     {
                         ModHeader mod = PathMod.GetModFromUuid(tuple.Item1);
-                        T data = LoadModData<T>(mod, key, type.ToString());
+                        T data = LoadModEntryData<T>(mod, key, type.ToString());
                         if (data != null)
                         {
                             cache.Add(mod.Namespace + ":" + key, data);
@@ -712,17 +768,38 @@ namespace RogueEssence.Data
             }
         }
 
+        public void ContentResaved(DataType dataType, string entryNum, IEntryData data, bool asDiff)
+        {
+            SaveEntryData(entryNum, dataType.ToString(), data, asDiff ? SavePolicy.Diff : SavePolicy.File);
+
+            ModStatus modStatus = GetEntryDataModStatus(entryNum, dataType.ToString());
+            if (modStatus != ModStatus.Base)
+            {
+                EntrySummary entrySummary = data.GenerateEntrySummary();
+                DataIndices[dataType].Set(PathMod.Quest.UUID, entryNum, entrySummary);
+            }
+            else
+                DataIndices[dataType].Remove(PathMod.Quest.UUID, entryNum);
+            SaveIndex(dataType);
+
+            //Don't need to clear cache
+
+            //don't need to save universal indices
+
+            //don't need to reload editor data
+        }
+
         public void ContentChanged(DataType dataType, string entryNum, IEntryData data)
         {
             if (data != null)
             {
-                SaveData(entryNum, dataType.ToString(), data);
+                SaveEntryData(entryNum, dataType.ToString(), data);
                 EntrySummary entrySummary = data.GenerateEntrySummary();
                 DataIndices[dataType].Set(PathMod.Quest.UUID, entryNum, entrySummary);
             }
             else
             {
-                DeleteData(entryNum, dataType.ToString());
+                DeleteEntryData(entryNum, dataType.ToString());
                 DataIndices[dataType].Remove(PathMod.Quest.UUID, entryNum);
             }
             SaveIndex(dataType);
@@ -733,7 +810,7 @@ namespace RogueEssence.Data
                 if ((baseData.TriggerType & dataType) != DataManager.DataType.None)
                 {
                     baseData.ContentChanged(entryNum);
-                    DataManager.SaveData(PathMod.ModPath(DataManager.MISC_PATH + baseData.FileName + DATA_EXT), baseData);
+                    DataManager.SaveData(baseData, DataManager.MISC_PATH, baseData.FileName, DATA_EXT);
                 }
             }
 
@@ -747,45 +824,113 @@ namespace RogueEssence.Data
             if (components.Length > 1)
             {
                 ModHeader mod = PathMod.GetModFromNamespace(components[0]);
-                result = LoadModData<T>(mod, components[1], subPath, ext);
+                result = LoadModEntryData<T>(mod, components[1], subPath, ext);
             }
             else
-                result = LoadData<T>(components[0], subPath, ext);
+                result = LoadEntryData<T>(components[0], subPath, ext);
             
             if (result == null)
                 throw new FileNotFoundException(String.Format("Could not find {0} ID: '{1}'", subPath, namespacedNum));
             return result;
         }
 
-        public static T LoadModData<T>(ModHeader mod, string indexNum, string subPath, string ext = DATA_EXT) where T : IEntryData
+        public static T LoadModEntryData<T>(ModHeader mod, string indexNum, string subPath, string ext = DATA_EXT) where T : IEntryData
         {
-            string filePath = PathMod.HardMod(mod.Path, Path.Join(DATA_PATH + subPath, indexNum + ext));
-            if (File.Exists(filePath))
-                return LoadData<T>(filePath);
+            return LoadModData<T>(mod, DATA_PATH + subPath, indexNum, ext);
+        }
+
+        public static T LoadEntryData<T>(string indexNum, string subPath, string ext = DATA_EXT) where T : IEntryData
+        {
+            return LoadData<T>(DATA_PATH + subPath, indexNum, ext);
+        }
+
+        /// <summary>
+        /// Loads the data of the specified mod, and does not fall back to base if there is no mod.
+        /// Used for reserializing/resaving where either the base or the mod's files ONLY need to be resaved.
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="mod"></param>
+        /// <param name="subpath"></param>
+        /// <param name="file"></param>
+        /// <param name="ext"></param>
+        /// <returns></returns>
+        public static T LoadModData<T>(ModHeader mod, string subpath, string file, string ext)
+        {
+            string fullPath = PathMod.HardMod(mod.Path, Path.Join(subpath, file + ext));
+            string diffPath = PathMod.HardMod(mod.Path, Path.Join(subpath, file + PATCH_EXT));
+
+            string filePath = null;
+            List<string> diffPaths = new List<string>();
+            foreach (string modPath in PathMod.FallbackPaths(subpath))
+            {
+                //do not add to diff list until we reach the desired hardmod
+                //and STOP when we get to a full file
+                //but do we want hardmod to be THIS mod's diff on top of base?
+                //or THIS mod's diff on top of everything else on top of base?
+                //...the latter!
+                string newPath = Path.Join(modPath, file + ext);
+                string newDiffPath = Path.Join(modPath, file + PATCH_EXT);
+                if (diffPaths.Count > 0 || newPath == fullPath || newDiffPath == diffPath)
+                {
+                    if (File.Exists(newPath))
+                    {
+                        filePath = newPath;
+                        break;
+                    }
+                    if (File.Exists(newDiffPath))
+                        diffPaths.Insert(0, newDiffPath);
+                }
+            }
+            if (filePath != null)
+                return LoadObject<T>(filePath, diffPaths.ToArray());
             return default(T);
         }
 
-        public static T LoadData<T>(string indexNum, string subPath, string ext = DATA_EXT) where T : IEntryData
+        public static T LoadData<T>(string subpath, string file, string ext)
         {
-            string filePath = PathMod.ModPath(Path.Join(DATA_PATH + subPath, indexNum + ext));
-            if (File.Exists(filePath))
-                return LoadData<T>(filePath);
+            //fall back on paths
+            //fall back until a file with ext is found
+            //all diff files found along the way need to be included in the argument pass
+            string filePath = null;
+            List<string> diffPaths = new List<string>();
+            foreach (string modPath in PathMod.FallbackPaths(subpath))
+            {
+                string newPath = Path.Join(modPath, file + ext);
+                if (File.Exists(newPath))
+                {
+                    filePath = newPath;
+                    break;
+                }
+                string newDiffPath = Path.Join(modPath, file + PATCH_EXT);
+                if (File.Exists(newDiffPath))
+                    diffPaths.Insert(0, newDiffPath);
+            }
+            if (filePath != null)
+                return LoadObject<T>(filePath, diffPaths.ToArray());
             return default(T);
         }
 
-        public static T LoadData<T>(string path)
+        //All instances of LoadObject in DevHelper need to be reworked to load on both diff and base file?
+        //yes, this is so that they can load properly on the reserialization step
+        //presumably, it should be saved based on whether it was loaded as a diff or not...
+        public static T LoadObject<T>(string path, params string[] diffpaths)
         {
-            return (T)LoadData(path, typeof(T));
+            return (T)loadObject(typeof(T), path, diffpaths);
         }
 
-        public static object LoadData(string path, Type t)
+        private static object loadObject(Type t, string path, params string[] diffpaths)
         {
             try
             {
-                using (Stream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (diffpaths.Length == 0)
                 {
-                    return Serializer.DeserializeData(stream);
+                    using (Stream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        return Serializer.DeserializeData(stream);
+                    }
                 }
+                else
+                    return Serializer.DeserializeDataWithDiffs(path, diffpaths);
             }
             catch (Exception ex)
             {
@@ -795,35 +940,130 @@ namespace RogueEssence.Data
         }
 
 
-        public static void SaveData(string indexNum, string subPath, IEntryData entry)
+        public static ModStatus GetEntryDataModStatus(string indexNum, string subPath)
         {
-            string folder = PathMod.HardMod(DATA_PATH + subPath);
-            if (!Directory.Exists(folder))
-                Directory.CreateDirectory(folder);
-            SaveData(folder + "/" + indexNum + DATA_EXT, entry);
+            return GetDataModStatus(Path.Join(DATA_PATH, subPath), indexNum, DATA_EXT);
         }
 
-        public static void SaveData(string path, object entry)
+        /// <summary>
+        /// Returns information of how a file has been modded, if at all.
+        /// </summary>
+        /// <param name="subpath"></param>
+        /// <param name="file"></param>
+        /// <param name="ext"></param>
+        /// <returns></returns>
+        public static ModStatus GetDataModStatus(string subpath, string file, string ext)
         {
-            using (Stream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            string folder = PathMod.HardMod(subpath);
+            if (File.Exists(Path.Join(folder, file + ext)))
             {
-                //using (BinaryWriter writer = new BinaryWriter(stream))
-                //{
-                Serializer.SerializeData(stream, entry);
-                //}
+                string baseFolder = PathMod.NoMod(subpath);
+                if (!File.Exists(Path.Join(baseFolder, file + ext)))
+                    return ModStatus.Added;
+                else
+                    return ModStatus.Modded;
+            }
+            if (File.Exists(Path.Join(folder, file + PATCH_EXT)))
+                return ModStatus.DiffModded;
+            return ModStatus.Base;
+        }
+
+        public static void SaveEntryData(string indexNum, string subPath, IEntryData entry, SavePolicy savePolicy = SavePolicy.FileDiff)
+        {
+            SaveData(entry, Path.Join(DATA_PATH, subPath), indexNum, DATA_EXT, savePolicy);
+        }
+
+        /// <summary>
+        /// Provides the ability to save it as a file or a mod based on whether it was loaded as a diff or not... aka whether it was a diff as a file or not.
+        /// Can also save explicitly as a file or diff.
+        /// </summary>
+        /// <param name="entry"></param>
+        /// <param name="subpath"></param>
+        /// <param name="file"></param>
+        /// <param name="ext"></param>
+        /// <param name="savePolicy"></param>
+        public static void SaveData(object entry, string subpath, string file, string ext, SavePolicy savePolicy = SavePolicy.FileDiff)
+        {
+            string folder = PathMod.HardMod(subpath);
+            if (!Directory.Exists(folder))
+                Directory.CreateDirectory(folder);
+
+            //Check if a diff file is located here
+            bool saveAsDiff;
+            switch (savePolicy)
+            {
+                case SavePolicy.File:
+                    saveAsDiff = false;
+                    break;
+                case SavePolicy.Diff:
+                    saveAsDiff = true;
+                    break;
+                default:
+                    saveAsDiff = File.Exists(Path.Join(folder, file + PATCH_EXT));
+                    break;
+            }
+
+            string saveDest = Path.Join(folder, file + ext);
+            string baseFile = PathMod.NoMod(Path.Join(subpath, file + ext));
+            if (saveAsDiff && saveDest != baseFile && File.Exists(baseFile)) //if so, call SaveObject with the diff ext, and the additional argument consisting of the base item
+                SaveObject(entry, saveDest, baseFile);
+            else //if not, just save as normal
+                SaveObject(entry, saveDest);
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="entry"></param>
+        /// <param name="path">The location to save the file if not as a patch.</param>
+        /// <param name="basePath">The base file to diff the json against.  Do not save as a patch if left blank.</param>
+        public static void SaveObject(object entry, string path, string basePath = "")
+        {
+            //The location of a hypothetical patch file.
+            //if basePath is not empty, save as the patch file.  if basePath is empty, save as a full file
+            string directory = Path.GetDirectoryName(path);
+            string file = Path.GetFileNameWithoutExtension(path);
+            string diffPath = Path.Join(directory, file + PATCH_EXT);
+            if (basePath == "")
+            {
+                using (Stream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    Serializer.SerializeData(stream, entry);
+                }
+
+                //Delete the diff file, if it exists
+                if (File.Exists(diffPath))
+                    File.Delete(diffPath);
+            }
+            else
+            {
+                Serializer.SerializeDataAsDiff(diffPath, basePath, entry);
+
+                //Delete the non-diff file, if it exists
+                if (File.Exists(path))
+                    File.Delete(path);
             }
         }
 
-
-        public static void DeleteData(string indexNum, string subPath)
+        public static void DeleteEntryData(string indexNum, string subPath)
         {
-            string folder = PathMod.HardMod(DATA_PATH + subPath);
-            if (!Directory.Exists(folder))
-                Directory.CreateDirectory(folder);
-            DeleteData(folder + "/" + indexNum + DATA_EXT);
+            DeleteData(Path.Join(DATA_PATH, subPath), indexNum, DATA_EXT);
         }
 
-        public static void DeleteData(string path)
+        public static void DeleteData(string subpath, string file, string ext)
+        {
+            string folder = PathMod.HardMod(subpath);
+            if (!Directory.Exists(folder))
+                Directory.CreateDirectory(folder);
+
+            //Check if a diff file is located here
+            if (File.Exists(Path.Join(folder, file + PATCH_EXT))) //if so, call DeleteObject with the diff ext, and the additional argument consisting of the base item
+                DeleteObject(Path.Join(folder, file + PATCH_EXT));
+            else //if not, just delete the normal mod file
+                DeleteObject(Path.Join(folder, file + ext));
+        }
+
+        public static void DeleteObject(string path)
         {
             if (File.Exists(path))
                 File.Delete(path);
@@ -914,8 +1154,11 @@ namespace RogueEssence.Data
             GroundMap mapData = null;
             try
             {
-                mapData = LoadData<GroundMap>(name, GROUND_FOLDER, ".rsground");
+                //TODO: v1.1.: remove this
+                DiagManager.Instance.LogInfo(String.Format("Loading rsground file: {0}", name));
+                mapData = LoadEntryData<GroundMap>(name, GROUND_FOLDER, ".rsground");
                 mapData.AssetName = name;
+                DiagManager.Instance.LogInfo(String.Format("Completed file load."));
                 return mapData;
             }
             catch (Exception ex)
@@ -1550,7 +1793,7 @@ namespace RogueEssence.Data
                 }
                 else if (File.Exists(PathMod.ModSavePath(REPLAY_PATH, outFile + REPLAY_EXTENSION)))
                 {
-                    string renamedFile = GetNonConflictingSavePath(PathMod.ModSavePath(REPLAY_PATH), outFile, REPLAY_EXTENSION);
+                    string renamedFile = Text.GetNonConflictingSavePath(PathMod.ModSavePath(REPLAY_PATH), outFile, REPLAY_EXTENSION);
 
                     if (renamedFile != null)
                     {
@@ -1567,16 +1810,6 @@ namespace RogueEssence.Data
                 DiagManager.Instance.LogError(ex);
             }
             return null;
-        }
-
-        public static string GetNonConflictingSavePath(string folderPath, string fileName, string fileExtension)
-        {
-            bool savePathExists(string name)
-            {
-                return File.Exists(folderPath + name + fileExtension);
-            };
-
-            return Text.GetNonConflictingName(fileName, savePathExists);
         }
 
         //TODO: remove this when LogQuicksave is working
@@ -2059,14 +2292,16 @@ namespace RogueEssence.Data
                                 int build = reader.ReadInt32();
                                 int rev = reader.ReadInt32();
                                 Version version;
-                                if (build > -1)
+                                if (rev > -1)
                                     version = new Version(major, minor, build, rev);
+                                else if (build > -1)
+                                    version = new Version(major, minor, build);
                                 else
                                     version = new Version(major, minor);
                                 ModVersion diff = new ModVersion(name, uuid, version);
                                 versions.Add(diff);
                             }
-                            List<ModVersion> curVersions = PathMod.GetModVersion();
+                            List<ModVersion> curVersions = PathMod.GetModVersionList();
                             List<ModDiff> versionDiff = PathMod.DiffModVersions(versions, curVersions);
                             if (versionDiff.Count > 0)
                                 continue;
@@ -2106,8 +2341,10 @@ namespace RogueEssence.Data
                             int build = reader.ReadInt32();
                             int rev = reader.ReadInt32();
                             Version version;
-                            if (build > -1)
+                            if (rev > -1)
                                 version = new Version(major, minor, build, rev);
+                            else if (build > -1)
+                                version = new Version(major, minor, build);
                             else
                                 version = new Version(major, minor);
                         }
@@ -2126,7 +2363,7 @@ namespace RogueEssence.Data
         {
             string renamedFile = mail.TeamID.ToString();
             if (!force)
-                renamedFile = GetNonConflictingSavePath(folderPath, mail.TeamID.ToString(), mail.Extension);
+                renamedFile = Text.GetNonConflictingSavePath(folderPath, mail.TeamID.ToString(), mail.Extension);
 
             try
             {

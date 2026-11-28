@@ -1,7 +1,6 @@
 ﻿using System.Collections.Generic;
 using RogueElements;
 using RogueEssence.Content;
-using RogueEssence.Dungeon;
 using RogueEssence.Data;
 using System;
 
@@ -18,8 +17,10 @@ namespace RogueEssence.Menu
         public GameProgress Ending;
         public int Page;
 
-        public VersionResultsMenu(GameProgress ending, int page)
+        public VersionResultsMenu(GameProgress ending, int page) : this(MenuLabel.RESULTS_MENU_VERSION, ending, page) { }
+        public VersionResultsMenu(string label, GameProgress ending, int page)
         {
+            Label = label;
             Bounds = Rect.FromPoints(new Loc(GraphicsManager.ScreenWidth / 2 - 140, 16), new Loc(GraphicsManager.ScreenWidth / 2 + 140, 224));
             Ending = ending;
             Page = page;
@@ -34,14 +35,14 @@ namespace RogueEssence.Menu
             for (int ii = 0; ii < displayTotal; ii++)
             {
                 Versions[ii] = new MenuText[2];
-                Versions[ii][0] = new MenuText(versionData[ii].Name, new Loc(GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * ii + TitledStripMenu.TITLE_OFFSET));
-                Versions[ii][1] = new MenuText(versionData[ii].VersionString, new Loc(Bounds.Width - GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * ii + TitledStripMenu.TITLE_OFFSET), DirH.Right);
+                Versions[ii][0] = new MenuText(versionData[ii + Page * MAX_LINES].Name, new Loc(GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * ii + TitledStripMenu.TITLE_OFFSET));
+                Versions[ii][1] = new MenuText(versionData[ii + Page * MAX_LINES].VersionString, new Loc(Bounds.Width - GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * ii + TitledStripMenu.TITLE_OFFSET), DirH.Right);
             }
 
             base.Initialize();
         }
 
-        public override IEnumerable<IMenuElement> GetElements()
+        protected override IEnumerable<IMenuElement> GetDrawElements()
         {
             yield return Title;
             yield return Div;

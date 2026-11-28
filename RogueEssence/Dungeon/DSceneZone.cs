@@ -5,6 +5,7 @@ using RogueElements;
 using RogueEssence.Data;
 using RogueEssence.Menu;
 using RogueEssence.Script;
+using System.Linq;
 
 namespace RogueEssence.Dungeon
 {
@@ -43,7 +44,11 @@ namespace RogueEssence.Dungeon
 
                 //remove statuses
                 foreach (Character character in ZoneManager.Instance.CurrentMap.ActiveTeam.EnumerateChars())
+                {
                     character.OnRemove();
+                    // character may have been displaced when removing, remove them from displacement.
+                    ZoneManager.Instance.CurrentMap.DisplacedChars.Remove(character);
+                }
 
                 ZoneManager.Instance.CurrentMap.ActiveTeam = null;
 
@@ -135,7 +140,7 @@ namespace RogueEssence.Dungeon
 
             LogMsg(Text.DIVIDER_STR);
 
-            yield return CoroutineManager.Instance.StartCoroutine(CheckMobilityViolations());
+            yield return CoroutineManager.Instance.StartCoroutine(CheckAllMobilityViolations());
         }
 
 
@@ -223,7 +228,6 @@ namespace RogueEssence.Dungeon
                 }
             }
 
-            ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder = new TurnOrder(0, Faction.Player, 0);
             ResetRound();
             RegenerateTurnMap();
 
@@ -301,7 +305,7 @@ namespace RogueEssence.Dungeon
 
             yield return CoroutineManager.Instance.StartCoroutine(ZoneManager.Instance.CurrentZone.OnRescued(name, mail));
 
-            yield return CoroutineManager.Instance.StartCoroutine(ProcessTurnStart(CurrentCharacter));
+            yield return CoroutineManager.Instance.StartCoroutine(ProcessTurnStart());
 
         }
 
@@ -393,7 +397,7 @@ namespace RogueEssence.Dungeon
                     }
                 case GameAction.ActionType.Tile:
                     {
-                        yield return CoroutineManager.Instance.StartCoroutine(ProcessTileInteract(character, result));
+                        yield return CoroutineManager.Instance.StartCoroutine(ProcessTileInteract(character, (action[0] == 1), result));
                         break;
                     }
                 case GameAction.ActionType.Attack:
@@ -430,7 +434,7 @@ namespace RogueEssence.Dungeon
                     {
                         result.Success = ActionResult.ResultType.Success;
 
-                        SwitchTeam(action[0]);
+                        SwitchTeam(action[0], action[0] + 1);
                         break;
                     }
                 case GameAction.ActionType.SetLeader:
@@ -550,7 +554,25 @@ namespace RogueEssence.Dungeon
                     break;
             }
 
+            //removing a team would upset the turn map.  correct it.
             ZoneManager.Instance.CurrentMap.CurrentTurnMap.UpdateTeamRemoval(faction, teamIndex);
+
+            //removing a team would upset the dead team tracker.  correct it.
+            CharIndex removedTeam = new CharIndex(faction, teamIndex, false, -1);
+            ZoneManager.Instance.CurrentMap.DeadTeams.Remove(removedTeam);
+            List<CharIndex> sortedTeams = new List<CharIndex>();
+            foreach (CharIndex deadTeamIdx in ZoneManager.Instance.CurrentMap.DeadTeams)
+            {
+                if (deadTeamIdx.Faction == faction && deadTeamIdx.Team > teamIndex)
+                    sortedTeams.Add(deadTeamIdx);
+            }
+            foreach (CharIndex deadTeamIdx in sortedTeams)
+                ZoneManager.Instance.CurrentMap.DeadTeams.Remove(deadTeamIdx);
+            foreach (CharIndex deadTeamIdx in sortedTeams)
+            {
+                CharIndex newTeamIdx = new CharIndex(deadTeamIdx.Faction, deadTeamIdx.Team - 1, false, -1);
+                ZoneManager.Instance.CurrentMap.DeadTeams.Add(newTeamIdx);
+            }
         }
 
         public void AddCharToTeam(Faction faction, int teamIndex, bool guest, Character character)
@@ -568,7 +590,6 @@ namespace RogueEssence.Dungeon
         public void OnCharAdd(Character newChar)
         {
             newChar.TurnWait = 0;
-            newChar.TiersUsed = 0;
             newChar.TurnUsed = false;
         }
 
@@ -603,6 +624,7 @@ namespace RogueEssence.Dungeon
                     team.LeaderIndex = 0;
             }
 
+            ZoneManager.Instance.CurrentMap.DisplacedChars.Remove(character);
             ZoneManager.Instance.CurrentMap.CurrentTurnMap.UpdateCharRemoval(charIndex);
 
             if (charIndex.Faction == Faction.Player)
@@ -719,8 +741,15 @@ namespace RogueEssence.Dungeon
             yield return CoroutineManager.Instance.StartCoroutine(ProcessBattleFX(chara, chara, skin.LeaderFX));
         }
 
-        public void SwitchTeam(int charIndex)
+        public void SwitchTeam(int index1, int index2)
         {
+            if (index1 > index2)
+            {
+                int tmp = index1;
+                index1 = index2;
+                index2 = tmp;
+            }
+
             if (CurrentCharacter != ActiveTeam.Leader)
             {
                 //this shouldn't be reached
@@ -728,23 +757,25 @@ namespace RogueEssence.Dungeon
             }
             else
             {
-                Character character = ActiveTeam.Players[charIndex];
-                //move this character with the character in front
-                ActiveTeam.Players.RemoveAt(charIndex);
-                ActiveTeam.Players.Insert(charIndex+1, character);
+                Character targetChar = ActiveTeam.Players[index2];
+                ActiveTeam.Players.RemoveAt(index2);
+                ActiveTeam.Players.Insert(index1, targetChar);
+                targetChar = ActiveTeam.Players[index1 + 1];
+                ActiveTeam.Players.RemoveAt(index1 + 1);
+                ActiveTeam.Players.Insert(index2, targetChar);
 
-                ZoneManager.Instance.CurrentMap.CurrentTurnMap.AdjustSlotSwap(Faction.Player, 0, false, charIndex, charIndex+1);
+                ZoneManager.Instance.CurrentMap.CurrentTurnMap.AdjustSlotSwap(Faction.Player, 0, false, index1, index2);
 
                 //update the leader indices
-                if (ActiveTeam.LeaderIndex == charIndex)
+                if (ActiveTeam.LeaderIndex == index1)
                 {
-                    ActiveTeam.LeaderIndex++;
-                    ZoneManager.Instance.CurrentMap.CurrentTurnMap.AdjustLeaderSwap(Faction.Player, 0, false, charIndex, ActiveTeam.LeaderIndex);
+                    ActiveTeam.LeaderIndex = index2;
+                    ZoneManager.Instance.CurrentMap.CurrentTurnMap.AdjustLeaderSwap(Faction.Player, 0, false, index1, ActiveTeam.LeaderIndex);
                 }
-                else if (ActiveTeam.LeaderIndex == charIndex + 1)
+                else if (ActiveTeam.LeaderIndex == index2)
                 {
-                    ActiveTeam.LeaderIndex--;
-                    ZoneManager.Instance.CurrentMap.CurrentTurnMap.AdjustLeaderSwap(Faction.Player, 0, false, charIndex + 1, ActiveTeam.LeaderIndex);
+                    ActiveTeam.LeaderIndex = index1;
+                    ZoneManager.Instance.CurrentMap.CurrentTurnMap.AdjustLeaderSwap(Faction.Player, 0, false, index2, ActiveTeam.LeaderIndex);
                 }
 
                 ReloadFocusedPlayer();
@@ -805,20 +836,19 @@ namespace RogueEssence.Dungeon
 
         private int deadTeamIndexCompare(CharIndex key1, CharIndex key2)
         {
-            int cmp = Math.Sign((int)key2.Faction - (int)key1.Faction);
+            int cmp = Math.Sign((int)key1.Faction - (int)key2.Faction);
             if (cmp != 0)
                 return cmp;
-            return Math.Sign(key2.Team - key1.Team);
+            return Math.Sign(key1.Team - key2.Team);
         }
 
         public void RemoveDeadTeams()
         {
-            List<CharIndex> sortedTeams = new List<CharIndex>();
-            foreach (CharIndex deadTeamIdx in ZoneManager.Instance.CurrentMap.DeadTeams)
-                sortedTeams.Add(deadTeamIdx);
-            sortedTeams.Sort(deadTeamIndexCompare);
-            foreach (CharIndex deadTeamIdx in sortedTeams)
+            //removeChar will automatically remove the team, including the DeadTeams presence
+            //so just remove until deadTeams is empty.
+            while (ZoneManager.Instance.CurrentMap.DeadTeams.Count > 0)
             {
+                CharIndex deadTeamIdx = ZoneManager.Instance.CurrentMap.DeadTeams.First();
                 Team deadTeam = ZoneManager.Instance.CurrentMap.GetTeam(deadTeamIdx.Faction, deadTeamIdx.Team);
                 for (int jj = deadTeam.Guests.Count - 1; jj >= 0; jj--)
                     RemoveChar(new CharIndex(deadTeamIdx.Faction, deadTeamIdx.Team, true, jj));
@@ -833,7 +863,7 @@ namespace RogueEssence.Dungeon
             if (RunMode)
                 return 12;
 
-            Loc seen = Character.GetSightDims();
+            Loc seen = Character.GetGlobalSightDims();
             Rect sightBounds = new Rect(FocusedCharacter.CharLoc - seen, seen * 2 + Loc.One);
             sightBounds = ZoneManager.Instance.CurrentMap.GetClampedSight(sightBounds);
 
@@ -857,7 +887,6 @@ namespace RogueEssence.Dungeon
         public IEnumerator<YieldInstruction> MoveToUsableTurn(bool action, bool walked)
         {
             CurrentCharacter.TurnWait = (walked ? -CurrentCharacter.MovementSpeed : 0) + 1;
-            CurrentCharacter.TiersUsed++;
             CurrentCharacter.TurnUsed = action;
 
             if (!IsGameOver())
@@ -865,28 +894,38 @@ namespace RogueEssence.Dungeon
 
                 ReorderDeadLeaders();
 
+                TurnState currentTurnState = ZoneManager.Instance.CurrentMap.CurrentTurnMap;
                 do
                 {
                     //move to next turn
-                    ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.TurnIndex++;
+                    currentTurnState.CurrentOrder.TurnIndex++;
 
                     //if we're over he index of the current faction list, it means we must move to the next faction
-                    while (ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.TurnIndex >= ZoneManager.Instance.CurrentMap.CurrentTurnMap.TurnToChar.Count)
+                    while (currentTurnState.CurrentOrder.TurnIndex >= currentTurnState.TurnToChar.Count)
                     {
-                        ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.Faction = (Faction)(((int)ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.Faction + 1) % 3);
-                        ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.TurnIndex = 0;
+                        // clear the turntochar mapping as soon as we're done with it
+                        currentTurnState.TurnToChar.Clear();
+
+                        currentTurnState.CurrentOrder.Faction = (Faction)(((int)currentTurnState.CurrentOrder.Faction + 1) % 3);
+                        currentTurnState.CurrentOrder.TurnIndex = 0;
 
                         //if we looped back to the player faction, it means we must move on to the next turn tier
-                        if (ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.Faction == Faction.Player)
+                        if (currentTurnState.CurrentOrder.Faction == Faction.Player)
                         {
-                            ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.TurnTier++;
+                            currentTurnState.CurrentOrder.TurnTier++;
 
                             //if we're on the last turn tier, we loop back to the first one
-                            if (ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.TurnTier >= 6)
+                            if (currentTurnState.CurrentOrder.TurnTier > TurnOrder.TURN_TIER_3_4)
                             {
                                 ResetRound();
 
                                 yield return CoroutineManager.Instance.StartCoroutine(ProcessMapTurnEnd());
+
+                                //reorder again in case something happened to deaths.
+                                ReorderDeadLeaders();
+
+                                RemoveDeadTeams();
+
                             }
                         }
 
@@ -895,28 +934,15 @@ namespace RogueEssence.Dungeon
                         //if we've switched to the other side, order the turns again
                         RegenerateTurnMap();
 
-                        //if turn starts were to happen in a group, they would all occur in character-index sequence here
-                        //check each character in the sequence to ensure they are acting in this turn
-                        //what about sped-up characters?
-                        //should they not be allowed to take their turn? (do not add them to list)
 
-                        //what about revived characters?
-                        //should they not be allowed to take their turn? (do not add them to list)
-
+                        yield return CoroutineManager.Instance.StartCoroutine(ProcessTurnStart());
                     }
 
                 }
                 while (!ZoneManager.Instance.CurrentMap.CurrentTurnMap.IsEligibleToMove(CurrentCharacter));
 
-                //reorder again in case something happened to deaths.
-                ReorderDeadLeaders();
-
-                RemoveDeadTeams();
-
                 if (!IsPlayerTurn())
                     OrganizeAIMovement(0);
-
-                yield return CoroutineManager.Instance.StartCoroutine(ProcessTurnStart(CurrentCharacter));
             }
         }
 
@@ -925,8 +951,6 @@ namespace RogueEssence.Dungeon
             //silently set team mode to false
             DataManager.Instance.Save.TeamMode = false;
             ResetRound();
-            //silently reset turn map
-            ZoneManager.Instance.CurrentMap.CurrentTurnMap = new TurnState();
             RegenerateTurnMap();
             ReloadFocusedPlayer();
         }
@@ -969,15 +993,22 @@ namespace RogueEssence.Dungeon
                 ZoneManager.Instance.CurrentMap.CurrentTurnMap.SetTeamRound(ZoneManager.Instance.CurrentMap.MapTeams[ii], false);
         }
 
+        /// <summary>
+        /// Resets the current turn state to blank.
+        /// Turn order is set to player 0
+        /// TurnChars are cleared.
+        /// </summary>
         public void ResetRound()
         {
-            ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder.TurnTier = 0;
+            ZoneManager.Instance.CurrentMap.CurrentTurnMap.CurrentOrder = new TurnOrder(0, Faction.Player, 0);
 
             ZoneManager.Instance.CurrentMap.CurrentTurnMap.SetTeamRound(ZoneManager.Instance.CurrentMap.ActiveTeam, true);
             for (int ii = 0; ii < ZoneManager.Instance.CurrentMap.AllyTeams.Count; ii++)
                 ZoneManager.Instance.CurrentMap.CurrentTurnMap.SetTeamRound(ZoneManager.Instance.CurrentMap.AllyTeams[ii], true);
             for (int ii = 0; ii < ZoneManager.Instance.CurrentMap.MapTeams.Count; ii++)
                 ZoneManager.Instance.CurrentMap.CurrentTurnMap.SetTeamRound(ZoneManager.Instance.CurrentMap.MapTeams[ii], true);
+
+            ZoneManager.Instance.CurrentMap.CurrentTurnMap.TurnToChar.Clear();
         }
 
         private void OrganizeAIMovement(int depth)
@@ -1066,16 +1097,30 @@ namespace RogueEssence.Dungeon
             //DataManager.Instance.Save.LogMsg(Text.FormatKey("MENU_TIME_OF_DAY", DataManager.Instance.Save.Time));
         }
 
-
-        private IEnumerator<YieldInstruction> ProcessTurnStart(Character character)
+        /// <summary>
+        /// Processes the turn start of a faction.
+        /// Turn starts are given all at once to a whole faction before they move.
+        /// This is to prevent leaderswap inconsistencies in the turn system.
+        /// </summary>
+        /// <returns></returns>
+        private IEnumerator<YieldInstruction> ProcessTurnStart()
         {
-            if (!character.Dead)
+            //if turn starts were to happen in a group, they would all occur in character-index sequence here
+            //check each character in the sequence to ensure they are acting in this turn
+            for (int ii = 0; ii < ZoneManager.Instance.CurrentMap.CurrentTurnMap.TurnToChar.Count; ii++)
             {
-                SingleCharContext context = new SingleCharContext(character);
-                //process turn start (assume live characters)
-                yield return CoroutineManager.Instance.StartCoroutine(character.OnTurnStart(context));
-            }
+                CharIndex charIndex = ZoneManager.Instance.CurrentMap.CurrentTurnMap.TurnToChar[ii];
+                Character character = ZoneManager.Instance.CurrentMap.LookupCharIndex(charIndex);
 
+                //note: this will skip sped-up characters and characters that aren't around to take a turn, but may take a turn later.
+
+                if (ZoneManager.Instance.CurrentMap.CurrentTurnMap.IsEligibleToMove(character))
+                {
+                    SingleCharContext context = new SingleCharContext(character);
+                    //process turn start (assume live characters)
+                    yield return CoroutineManager.Instance.StartCoroutine(character.OnTurnStart(context));
+                }
+            }
         }
 
     }

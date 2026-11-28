@@ -60,7 +60,7 @@ namespace RogueEssence.Menu
             }
         }
 
-        public override IEnumerable<IMenuElement> GetElements()
+        protected override IEnumerable<IMenuElement> GetDrawElements()
         {
             yield return Title;
             yield return Div;
@@ -78,8 +78,10 @@ namespace RogueEssence.Menu
 
     public class PartyResultsMenu : TeamResultsMenu
     {
-        public PartyResultsMenu(GameProgress ending)
+        public PartyResultsMenu(GameProgress ending) : this(MenuLabel.RESULTS_MENU_PARTY, ending) { }
+        public PartyResultsMenu(string label, GameProgress ending)
         {
+            Label = label;
             Initialize(ending);
         }
 
@@ -108,7 +110,7 @@ namespace RogueEssence.Menu
             else if (IsInputting(input, Dir8.Left))
             {
                 GameManager.Instance.SE("Menu/Skip");
-                MenuManager.Instance.ReplaceMenu(new InvResultsMenu(Ending));
+                MenuManager.Instance.ReplaceMenu(new InvResultsMenu(Ending, (Ending.ActiveTeam.MaxInv - 1) / (InvResultsMenu.MAX_LINES * 2)));
             }
             else if (IsInputting(input, Dir8.Right))
             {
@@ -128,8 +130,10 @@ namespace RogueEssence.Menu
     {
         public int Page;
 
-        public AssemblyResultsMenu(GameProgress ending, int page)
+        public AssemblyResultsMenu(GameProgress ending, int page) : this(MenuLabel.RESULTS_MENU_ASSEMBLY, ending, page) { }
+        public AssemblyResultsMenu(string label, GameProgress ending, int page)
         {
+            Label = label;
             Page = page;
 
             Initialize(ending);
@@ -152,7 +156,7 @@ namespace RogueEssence.Menu
             {
                 if (!Ending.ActiveTeam.Assembly[ii].Absentee)
                 {
-                    if (Page * 4 <= ii && ii < (Page + 1) * 4)
+                    if (Page * 4 <= trueIdx && trueIdx < (Page + 1) * 4)
                     {
                         characters.Add(Ending.ActiveTeam.Assembly[ii]);
                         if (characters.Count == 4)

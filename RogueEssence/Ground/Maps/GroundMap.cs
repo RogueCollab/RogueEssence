@@ -42,15 +42,38 @@ namespace RogueEssence.Ground
         /// </summary>
         public int TexSize { get; private set; }
         public int TileSize { get { return TexSize * GraphicsManager.TEX_SIZE; } }
+
+        /// <summary>
+        /// Width of the map in tiles
+        /// </summary>
         public int Width { get { return Layers[0].Tiles.Length; } }
+
+        /// <summary>
+        /// Height of the map in tiles
+        /// </summary>
         public int Height { get { return Layers[0].Tiles[0].Length; } }
+
+        /// <summary>
+        /// Size of the map in tiles
+        /// </summary>
         public Loc Size { get { return new Loc(Width, Height); } }
 
         public int TexWidth { get { return Width * TexSize; } }
         public int TexHeight { get { return Height * TexSize; } }
 
+        /// <summary>
+        /// Width of the map in pixels
+        /// </summary>
         public int GroundWidth { get { return Width * TileSize; } }
+
+        /// <summary>
+        /// Height of the map in pixels
+        /// </summary>
         public int GroundHeight { get { return Height * TileSize; } }
+
+        /// <summary>
+        /// Size of the map in pixels
+        /// </summary>
         public Loc GroundSize { get { return new Loc(GroundWidth, GroundHeight); } }
 
         /// <summary>
@@ -157,7 +180,10 @@ namespace RogueEssence.Ground
         public void OnEditorInit()
         {
             if (AssetName != "")
+            {
                 LuaEngine.Instance.RunGroundMapScript(AssetName);
+                LuaEngine.Instance.LoadGroundMapStrings(AssetName);
+            }
 
             //Reload the map events
             LoadScriptEvents();
@@ -174,7 +200,10 @@ namespace RogueEssence.Ground
         {
             DiagManager.Instance.LogInfo("GroundMap.OnInit(): Initializing the map..");
             if (AssetName != "")
+            {
                 LuaEngine.Instance.RunGroundMapScript(AssetName);
+                LuaEngine.Instance.LoadGroundMapStrings(AssetName);
+            }
 
             //Reload the map events
             LoadScriptEvents();
@@ -263,7 +292,7 @@ namespace RogueEssence.Ground
                     obstacles[ii][jj] = new GroundWall(ii * divSize, jj * divSize, divSize, divSize);
             }
 
-            this.grid = new AABB.Grid(width, height, GraphicsManager.TileSize);
+            this.grid = new AABB.Grid(MathUtils.DivUp(GroundWidth, GraphicsManager.TileSize), MathUtils.DivUp(GroundHeight, GraphicsManager.TileSize), GraphicsManager.TileSize);
         }
 
 
@@ -349,6 +378,17 @@ namespace RogueEssence.Ground
             groundChar.Map = this;
             grid.Add(groundChar, EdgeView == BaseMap.ScrollEdge.Wrap);
         }
+
+        public GroundObject FindObject(string entname)
+        {
+            foreach (GroundObject obj in Entities[0].GroundObjects)
+            {
+                if (obj.EntName == entname)
+                    return obj;
+            }
+            return null;
+        }
+
         public void AddObject(GroundObject groundObj)
         {
             Entities[0].GroundObjects.Add(groundObj);
@@ -380,6 +420,16 @@ namespace RogueEssence.Ground
         {
             Entities[0].TemporaryChars.Remove(ch);
             grid.Remove(ch, EdgeView == BaseMap.ScrollEdge.Wrap);
+        }
+
+        public GroundObject FindTempObject(string entname)
+        {
+            foreach (GroundObject obj in Entities[0].TemporaryObjects)
+            {
+                if (obj.EntName == entname)
+                    return obj;
+            }
+            return null;
         }
 
         public void AddTempObject(GroundObject groundObj)
@@ -503,6 +553,25 @@ namespace RogueEssence.Ground
         {
             return Loc.Wrap(loc, GroundSize);
         }
+
+
+        /// <summary>
+        /// Checks to see if the loc is in map's ground bounds.
+        /// If it's not wrapped, expect normal results.
+        /// If it's normally out of bounds but wrapped, the loc will be changed and the result will be true.
+        /// </summary>
+        /// <param name="loc">The location to test.  Will be wrapped if the map is wrapped.</param>
+        /// <returns></returns>
+        public bool GetLocInGroundBounds(ref Loc loc)
+        {
+            if (EdgeView == Map.ScrollEdge.Wrap)
+            {
+                loc = WrapLoc(loc);
+                return true;
+            }
+            return RogueElements.Collision.InBounds(GroundWidth, GroundHeight, loc);
+        }
+
         public bool InMapBounds(Loc loc)
         {
             if (EdgeView == Map.ScrollEdge.Wrap)
@@ -579,7 +648,7 @@ namespace RogueEssence.Ground
                 }
             }
 
-            this.grid = new AABB.Grid(width, height, GraphicsManager.TileSize);
+            this.grid = new AABB.Grid(MathUtils.DivUp(GroundWidth, GraphicsManager.TileSize), MathUtils.DivUp(GroundHeight, GraphicsManager.TileSize), GraphicsManager.TileSize);
         }
 
         public void Retile(int texSize)
@@ -599,7 +668,7 @@ namespace RogueEssence.Ground
             RogueElements.Grid.ResizeJustified(ref obstacles,
                 newWidth * TexSize, newHeight * TexSize, Dir8.DownRight, blockChangeOp, blocknewOp);
 
-            this.grid = new AABB.Grid(newWidth, newHeight, GraphicsManager.TileSize);
+            this.grid = new AABB.Grid(MathUtils.DivUp(GroundWidth, GraphicsManager.TileSize), MathUtils.DivUp(GroundHeight, GraphicsManager.TileSize), GraphicsManager.TileSize);
         }
 
         public void AddLayer(string name)
@@ -870,6 +939,21 @@ namespace RogueEssence.Ground
         }
 
         /// <summary>
+        /// Returns the index of an entry point for the current map by name.
+        /// </summary>
+        /// <param name="name"></param>
+        /// <returns></returns>
+        /// <exception cref="KeyNotFoundException"></exception>
+        public int GetEntryPointIdx(string name)
+        {
+            int idx = Entities[0].Markers.FindIndex(marker => marker.EntName == name);
+            if (idx > -1)
+                return idx;
+
+            throw new KeyNotFoundException(String.Format("GroundMap.GetEntryPointIdx({0}): Couldn't find the specified Marker!", name));
+        }
+
+        /// <summary>
         /// Change the position of the specified named marker
         /// </summary>
         /// <param name="name"></param>
@@ -1079,7 +1163,7 @@ namespace RogueEssence.Ground
         internal void OnDeserializedMethod(StreamingContext context)
         {
             //recompute the grid
-            grid = new AABB.Grid(Width, Height, GraphicsManager.TileSize);
+            grid = new AABB.Grid(MathUtils.DivUp(GroundWidth, GraphicsManager.TileSize), MathUtils.DivUp(GroundHeight, GraphicsManager.TileSize), GraphicsManager.TileSize);
 
             if (ActiveChar != null)
             {

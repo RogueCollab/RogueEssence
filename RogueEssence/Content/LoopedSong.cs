@@ -22,13 +22,19 @@ namespace RogueEssence.Content
             set { soundStream.Volume = value; }
         }
 
+        public float Pitch
+        {
+            get { return soundStream.Pitch; }
+            set { soundStream.Pitch = value; }
+        }
+
         public SoundState State { get { return soundStream.State; } }
 
         public int Channels { get; private set; }
         public int SampleRate { get; private set; }
         private int chunkSize { get { return Channels * SampleRate * 2; } }
 
-        public Dictionary<string, string> Tags { get; private set; }
+        public Dictionary<string, List<string>> Tags { get; private set; }
 
         #endregion
 
@@ -65,7 +71,7 @@ namespace RogueEssence.Content
             loopEnd = (int)total_samples;
             int loopLength = 0;
 
-            Tags = new Dictionary<string, string>();
+            Tags = new Dictionary<string, List<string>>();
             for (int ii = 0; ii < comments.comment_list_length; ii++)
             {
                 IntPtr ptr = new IntPtr(comments.comment_list.ToInt64() + IntPtr.Size * ii);
@@ -77,7 +83,11 @@ namespace RogueEssence.Content
                 string val = split.Length > 1 ? split[1] : "";
 
                 if (label != "")
-                    Tags.Add(label, val);
+                {
+                    if (!Tags.ContainsKey(label))
+                        Tags[label] = new List<string>();
+                    Tags[label].Add(val);
+                }
 
                 if (label == "LOOPSTART")
                     loopStart = Convert.ToInt32(val);
@@ -126,11 +136,11 @@ namespace RogueEssence.Content
         }
 
         /// <summary>
-        // This method is actually more accurate than getting samples from timespan
-        // however there is no GetSamplesPlayed for DynamicSoundEffectInstance
-        // I would have to add it, and that would mean maintaining a fork of FNA for it
-        // too much trouble...
-        // For reference, this would be done by calling FAudioSourceVoice_GetState and get the SamplesPlayed from the result.
+        /// This method is actually more accurate than getting samples from timespan
+        /// however there is no GetSamplesPlayed for DynamicSoundEffectInstance
+        /// I would have to add it, and that would mean maintaining a fork of FNA for it
+        /// too much trouble...
+        /// For reference, this would be done by calling FAudioSourceVoice_GetState and get the SamplesPlayed from the result.
         /// </summary>
         /// <returns></returns>
         public long GetSamplesPlayed()
@@ -197,6 +207,7 @@ namespace RogueEssence.Content
 
         private void queueBuffer()
         {
+            long origPosition = pcmPosition;
             int framesRead = FAudio.stb_vorbis_get_samples_float_interleaved(stbVorbisData, Channels, chunk, chunkSize);
             framesRead = (int)Math.Min(framesRead, loopEnd-pcmPosition);
 
@@ -206,11 +217,13 @@ namespace RogueEssence.Content
                 pcmPosition += framesRead;
             }
 
-            if (loopEnd == pcmPosition)
+            if (pcmPosition == loopEnd)
             {
                 FAudio.stb_vorbis_seek_frame(stbVorbisData, (uint)loopStart);
                 pcmPosition = loopStart;
-                queueBuffer();
+
+                if (origPosition > loopStart)
+                    queueBuffer();
             }
         }
 

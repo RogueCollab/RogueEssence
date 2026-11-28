@@ -6,6 +6,7 @@ namespace RogueEssence.Dungeon
     [Serializable]
     public class TurnState
     {
+
         public TurnOrder CurrentOrder;
 
         /// <summary>
@@ -36,10 +37,7 @@ namespace RogueEssence.Dungeon
                 return;
 
             if (reset)
-            {
-                character.TiersUsed = 0;
                 character.TurnUsed = false;
-            }
             else
                 character.TurnUsed = true;
         }
@@ -50,7 +48,6 @@ namespace RogueEssence.Dungeon
                 return CharIndex.Invalid;
             return TurnToChar[CurrentOrder.TurnIndex];
         }
-
 
 
         public void UpdateCharRemoval(CharIndex charIndex)
@@ -83,6 +80,11 @@ namespace RogueEssence.Dungeon
                 CurrentOrder.TurnIndex--;
         }
 
+        /// <summary>
+        /// Assumes the team being removed is empty.
+        /// </summary>
+        /// <param name="faction"></param>
+        /// <param name="removedTeam"></param>
         public void UpdateTeamRemoval(Faction faction, int removedTeam)
         {
             //The TurnToChar list will always contain only one faction's worth of turns.
@@ -99,6 +101,23 @@ namespace RogueEssence.Dungeon
             }
         }
 
+        /// <summary>
+        /// Gets how many times the character can move within this round, assuming it doesnt attack.
+        /// Assumes it has not moved on this faction-turn.
+        /// </summary>
+        /// <param name="character"></param>
+        /// <returns></returns>
+        public int GetRemainingTurns(ITurnChar character)
+        {
+            int remaining = 0;
+            for (int ii = CurrentOrder.TurnTier; ii <= TurnOrder.TURN_TIER_3_4; ii++)
+            {
+                if (canCharacterMoveOnTier(character, ii))
+                    remaining++;
+            }
+            return remaining;
+        }
+
         public bool IsEligibleToMove(ITurnChar character)
         {
             if (character.Dead)
@@ -107,18 +126,26 @@ namespace RogueEssence.Dungeon
             if (character.TurnUsed)
                 return false;
 
+            if (canCharacterMoveOnTier(character, CurrentOrder.TurnTier))
+                return true;
+
+            return false;
+        }
+
+        private bool canCharacterMoveOnTier(ITurnChar character, int turnTier)
+        {
             //switch statement on the turn tier
-            switch (CurrentOrder.TurnTier)
+            switch (turnTier)
             {
-                case 0: //for 0, check to see if the character's turnwait is at or exceeds its -(movement speed) + 1
+                case TurnOrder.TURN_TIER_0: //for 0, check to see if the character's turnwait is at or exceeds its -(movement speed) + 1
                     return (character.MovementSpeed >= 0 || character.TurnWait <= 0);
-                case 1:
-                case 5: //for 1 and 5, check to see if the character's movement speed is +3
+                case TurnOrder.TURN_TIER_1_4:
+                case TurnOrder.TURN_TIER_3_4: //for 1/4 and 3/4, check to see if the character's movement speed is +3
                     return (character.MovementSpeed == 3);
-                case 2:
-                case 4: //for 2 and 4, check to see if the character's movement speed is +2
+                case TurnOrder.TURN_TIER_1_3:
+                case TurnOrder.TURN_TIER_2_3: //for 1/3 and 2/3, check to see if the character's movement speed is +2
                     return (character.MovementSpeed == 2);
-                case 3://for 3, check to see if the character's movement speed is +1 or +3
+                case TurnOrder.TURN_TIER_1_2: //for 1/2, check to see if the character's movement speed is +1 or +3
                     return (character.MovementSpeed == 1 || character.MovementSpeed == 3);
             }
             return false;
@@ -138,23 +165,44 @@ namespace RogueEssence.Dungeon
                 loadTeamMemberTurnMap(faction, teamIndex, true, ii, team.Guests);
         }
 
+        /// <summary>
+        /// Loads the team members' charIndex into the turn map
+        /// </summary>
+        /// <param name="faction"></param>
+        /// <param name="teamIndex"></param>
+        /// <param name="guest"></param>
+        /// <param name="charIndex"></param>
+        /// <param name="playerList"></param>
         private void loadTeamMemberTurnMap(Faction faction, int teamIndex, bool guest, int charIndex, IList<Character> playerList)
         {
             ITurnChar character = playerList[charIndex];
             if (!character.Dead)
             {
-                if (CurrentOrder.TurnTier == 0)//decrement wait for all slow charas
+                if (CurrentOrder.TurnTier == TurnOrder.TURN_TIER_0)//decrement wait for all slow charas
                     character.TurnWait--;
             }
 
-            if (IsEligibleToMove(character))
-                TurnToChar.Add(new CharIndex(faction, teamIndex, guest, charIndex));
+            //We do not need to check for eligibility to move, because it is to be done whenever any action-related things are checked
+            TurnToChar.Add(new CharIndex(faction, teamIndex, guest, charIndex));
         }
 
+        /// <summary>
+        /// When team members swap positions, their indices on the turn list need to be swapped too.
+        /// Then, they need to be re-ordered to fit their new indices.
+        /// This assumes that both characters are in the turn list.  Which they should be since all members of the faction are.
+        /// </summary>
+        /// <param name="faction"></param>
+        /// <param name="teamIndex"></param>
+        /// <param name="guest"></param>
+        /// <param name="oldSlot"></param>
+        /// <param name="newSlot"></param>
         public void AdjustSlotSwap(Faction faction, int teamIndex, bool guest, int oldSlot, int newSlot)
         {
             if (faction != CurrentOrder.Faction)
                 return;
+
+            int oldPos = -1;
+            int newPos = -1;
 
             for (int ii = 0; ii < TurnToChar.Count; ii++)
             {
@@ -162,10 +210,23 @@ namespace RogueEssence.Dungeon
                 if (turnChar.Team == teamIndex && turnChar.Guest == guest)
                 {
                     if (turnChar.Char == oldSlot)
+                    {
                         TurnToChar[ii] = new CharIndex(turnChar.Faction, turnChar.Team, turnChar.Guest, newSlot);
+                        newPos = ii;
+                    }
                     else if (turnChar.Char == newSlot)
+                    {
                         TurnToChar[ii] = new CharIndex(turnChar.Faction, turnChar.Team, turnChar.Guest, oldSlot);
+                        oldPos = ii;
+                    }
                 }
+            }
+
+            if (oldPos > -1 && newPos > -1)
+            {
+                CharIndex tmp = TurnToChar[newPos];
+                TurnToChar[newPos] = TurnToChar[oldPos];
+                TurnToChar[oldPos] = tmp;
             }
         }
 

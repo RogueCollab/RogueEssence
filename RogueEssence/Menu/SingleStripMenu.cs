@@ -79,6 +79,8 @@ namespace RogueEssence.Menu
 
         protected virtual void ChoiceChanged() { }
 
+        protected virtual void MultiSelectChanged() { }
+
         public override void Update(InputManager input)
         {
             UpdateMouse(input);
@@ -174,6 +176,7 @@ namespace RogueEssence.Menu
                         selectedTotal++;
                     else
                         selectedTotal--;
+                    MultiSelectChanged();
                 }
                 else
                     GameManager.Instance.SE("Menu/Cancel");
@@ -215,6 +218,10 @@ namespace RogueEssence.Menu
         protected abstract void MenuPressed();
         protected abstract void Canceled();
         protected abstract void ChoseMultiIndex(List<int> slots);
+        public override void ImportChoices(params IChoosable[] choices)
+        {
+            Initialize(Bounds.Start, CalculateChoiceLength(choices, 72), choices, Math.Min(CurrentChoice, choices.Length));
+        }
     }
 
     public abstract class SingleStripMenu : VertChoiceMenu

@@ -1,11 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
-using RogueEssence.Data;
 using RogueEssence.Content;
 using Microsoft.Xna.Framework.Graphics;
 using RogueEssence.Dungeon;
 using System.Text.RegularExpressions;
 using RogueElements;
+using RogueEssence.Script;
 
 namespace RogueEssence.Menu
 {
@@ -20,6 +20,7 @@ namespace RogueEssence.Menu
         public static void InitInstance()
         {
             instance = new MenuManager();
+            MenuBase.Transparent = false;
         }
         public static MenuManager Instance { get { return instance; } }
 
@@ -37,6 +38,7 @@ namespace RogueEssence.Menu
             if (menuModeDepth == 0)
                 throw new Exception("Can't add menu while not in menu mode");
 
+            LuaEngine.Instance.OnAddMenu(menu);
             if (menus.Count > 0)
                 menus[menus.Count - 1].Inactive = true;
             menu.Inactive = false;
@@ -49,6 +51,7 @@ namespace RogueEssence.Menu
             if (menuModeDepth == 0)
                 throw new Exception("Can't replace menu while not in menu mode");
 
+            LuaEngine.Instance.OnAddMenu(menu);
             menu.BlockPrevious = menus[menus.Count - 1].BlockPrevious;
             menus.RemoveAt(menus.Count - 1);
             menus.Add(menu);
@@ -79,6 +82,7 @@ namespace RogueEssence.Menu
 
         public IEnumerator<YieldInstruction> ProcessMenuCoroutine(IInteractable menu)
         {
+            LuaEngine.Instance.OnAddMenu(menu);
             if (menus.Count > 0)
                 menus[menus.Count - 1].Inactive = true;
             menu.Inactive = false;
@@ -123,6 +127,24 @@ namespace RogueEssence.Menu
             }
         }
 
+        public void GetMenuCoord(Loc screenLoc, out MenuBase menu, out Loc? relativeLoc)
+        {
+            menu = null;
+            relativeLoc = null;
+
+            for (int ii = menus.Count - 1; ii >= 0; ii--)
+            {
+                if (menus[ii].Visible)
+                {
+                    InteractableMenu interactable = menus[ii] as InteractableMenu;
+                    if (interactable != null && interactable.GetRelativeMouseLoc(screenLoc, out menu, out relativeLoc))
+                        return;
+
+                }
+                if (menus[ii].BlockPrevious)
+                    break;
+            }
+        }
 
         public IEnumerator<YieldInstruction> SetSign(params string[] msgs)
         {
@@ -162,9 +184,9 @@ namespace RogueEssence.Menu
             yield return CoroutineManager.Instance.StartCoroutine(ProcessMenuCoroutine(box));
         }
 
-        public IEnumerator<YieldInstruction> SetWaitMenu(bool anyInput)
+        public IEnumerator<YieldInstruction> SetWaitMenu(params FrameInput.InputType[] inputs)
         {
-            WaitMenu box = new WaitMenu(anyInput);
+            WaitMenu box = new WaitMenu(inputs);
             yield return CoroutineManager.Instance.StartCoroutine(ProcessMenuCoroutine(box));
         }
 
@@ -184,6 +206,13 @@ namespace RogueEssence.Menu
         {
             return CreateDialogue(speaker, speakerName, emotion, sound, () => { }, -1, false, false, false, msgs);
         }
+
+        public DialogueBox CreateDialogue(MonsterID speaker, string speakerName, EmoteStyle emotion, bool sound, Action finishAction, int waitTime, bool autoFinish, bool centerH, bool centerV, params string[] msgs)
+        {
+            return CreateDialogue(speaker, speakerName, emotion, SpeakerPortrait.DefaultLoc, sound, DialogueBox.SOUND_EFFECT, DialogueBox.SPEAK_FRAMES, finishAction, waitTime, autoFinish, centerH,
+                centerV, DialogueBox.DefaultBounds, new object[] { }, msgs);
+        }
+
         public DialogueBox CreateDialogue(MonsterID speaker, string speakerName, EmoteStyle emotion, Loc speakerLoc, bool sound, string soundEffect, int speakTime, Action finishAction, int waitTime, bool autoFinish, bool centerH, bool centerV, Rect bounds, object[] scripts, params string[] msgs)
         {
             if (msgs.Length > 0)
@@ -203,12 +232,6 @@ namespace RogueEssence.Menu
                 return box;
             }
             return null;
-        }
-        
-        public DialogueBox CreateDialogue(MonsterID speaker, string speakerName, EmoteStyle emotion, bool sound, Action finishAction, int waitTime, bool autoFinish, bool centerH, bool centerV, params string[] msgs)
-        {
-            return CreateDialogue(speaker, speakerName, emotion, SpeakerPortrait.DefaultLoc, sound, DialogueBox.SOUND_EFFECT, DialogueBox.SPEAK_FRAMES, finishAction, waitTime, autoFinish, centerH,
-                centerV, DialogueBox.DefaultBounds, new object[] {}, msgs);
         }
         
         public DialogueBox CreateBox(MonsterID speaker, string speakerName, EmoteStyle emotion, Loc speakerLoc, bool sound, string soundEffect, int speakTime,
@@ -336,7 +359,7 @@ namespace RogueEssence.Menu
             string[] break_str = Regex.Split(msg, "\\[br\\]", RegexOptions.IgnoreCase);
 
             // TODO fix MultiQuestion
-            DialogueBox box = new QuestionDialog(break_str[break_str.Length - 1], sound, soundEffect, speakTime, false, false, bounds, scripts, choices, defaultChoice, cancelChoice, menuLoc);
+            DialogueBox box = new QuestionDialog(break_str[break_str.Length - 1], sound, soundEffect, speakTime, centerH, centerV, bounds, scripts, choices, defaultChoice, cancelChoice, menuLoc);
             box.SetSpeaker(speaker, speakerName, emotion, speakerLoc);
             if (autoFinish)
                 box.FinishText();

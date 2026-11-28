@@ -17,8 +17,11 @@ namespace RogueEssence.Menu
 
         const int CHAR_NAME_SIZE = 116;
 
-        public SelfChosenMenu(string copyString, bool rescueMode, ContactsMenu.OnChooseActivity action)
+        public SelfChosenMenu(string copyString, bool rescueMode, ContactsMenu.OnChooseActivity action) :
+            this(MenuLabel.SELF_CHOSEN_MENU, copyString, rescueMode, action) { }
+        public SelfChosenMenu(string label, string copyString, bool rescueMode, ContactsMenu.OnChooseActivity action)
         {
+            Label = label;
             this.copyString = copyString;
             this.rescueMode = rescueMode;
             this.action = action;
@@ -28,7 +31,7 @@ namespace RogueEssence.Menu
             choices.Add(new MenuTextChoice(Text.FormatKey("MENU_COPY_UUID"), CopyAction));
             if (!rescueMode)
             {
-                choices.Add(new MenuTextChoice(Text.FormatKey("MENU_TEAM_RENAME"), () => { MenuManager.Instance.AddMenu(new TeamNameMenu(Text.FormatKey("INPUT_TEAM_TITLE"), "", CHAR_NAME_SIZE, RenameAction), false); }));
+                choices.Add(new MenuTextChoice(Text.FormatKey("MENU_TEAM_RENAME"), () => { MenuManager.Instance.AddMenu(new TeamNameMenu(Text.FormatKey("INPUT_TEAM_TITLE"), "", CHAR_NAME_SIZE, DataManager.Instance.Save.ActiveTeam.Name, RenameAction), false); }));
                 choices.Add(new MenuTextChoice(Text.FormatKey("MENU_UPDATE_TEAM"), UpdateAction));
             }
             choices.Add(new MenuTextChoice(Text.FormatKey("MENU_EXIT"), ExitAction));

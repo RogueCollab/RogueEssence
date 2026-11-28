@@ -129,7 +129,24 @@ namespace RogueEssence.Dungeon
             return FinishTurn(character, advanceTurn, true, false);
         }
 
-        public IEnumerator<YieldInstruction> CheckMobilityViolations()
+        public void CheckAllSightChanges()
+        {
+            //check for all sight changes
+            while (ZoneManager.Instance.CurrentMap.SightChangedChars.Count > 0)
+            {
+                List<Character> changed = new List<Character>();
+                changed.AddRange(ZoneManager.Instance.CurrentMap.SightChangedChars);
+                ZoneManager.Instance.CurrentMap.SightChangedChars.Clear();
+                foreach (Character standChar in changed)
+                {
+                    if (standChar.Dead)
+                        continue;
+                    ZoneManager.Instance.CurrentMap.UpdateExploration(standChar);
+                }
+            }
+        }
+
+        public IEnumerator<YieldInstruction> CheckAllMobilityViolations()
         {
             //check for mobility violation at the end of anyone's turn
             //only do this when someone has changed location, or when someone has changed mobility
@@ -139,17 +156,20 @@ namespace RogueEssence.Dungeon
                 displaced.AddRange(ZoneManager.Instance.CurrentMap.DisplacedChars);
                 ZoneManager.Instance.CurrentMap.DisplacedChars.Clear();
                 foreach (Character standChar in displaced)
-                {
-                    if (!standChar.Dead)
-                    {
-                        HashSet<Loc> iterWarpHistory = new HashSet<Loc>();
-                        while (!iterWarpHistory.Contains(standChar.CharLoc) && ZoneManager.Instance.CurrentMap.TileBlocked(standChar.CharLoc, standChar.Mobility))
-                        {
-                            iterWarpHistory.Add(standChar.CharLoc);
-                            yield return CoroutineManager.Instance.StartCoroutine(WarpNear(standChar, standChar.CharLoc, true));
-                        }
-                    }
-                }
+                    yield return CoroutineManager.Instance.StartCoroutine(CheckMobilityViolation(standChar));
+            }
+        }
+
+        public IEnumerator<YieldInstruction> CheckMobilityViolation(Character standChar)
+        {
+            if (standChar.Dead)
+                yield break;
+
+            HashSet<Loc> iterWarpHistory = new HashSet<Loc>();
+            while (!iterWarpHistory.Contains(standChar.CharLoc) && ZoneManager.Instance.CurrentMap.TileBlocked(standChar.CharLoc, standChar.Mobility))
+            {
+                iterWarpHistory.Add(standChar.CharLoc);
+                yield return CoroutineManager.Instance.StartCoroutine(WarpNear(standChar, standChar.CharLoc, true));
             }
         }
 
@@ -159,18 +179,15 @@ namespace RogueEssence.Dungeon
 
             LogMsg(Text.DIVIDER_STR);
 
-            yield return CoroutineManager.Instance.StartCoroutine(CheckMobilityViolations());
+            CheckAllSightChanges();
+            yield return CoroutineManager.Instance.StartCoroutine(CheckAllMobilityViolations());
 
             //end turn
             if (!character.Dead)
             {
-                SingleCharContext turnContext = new SingleCharContext(character);
+                SingleCharContext turnContext = new SingleCharContext(character, action);
                 yield return CoroutineManager.Instance.StartCoroutine(character.OnTurnEnd(turnContext));
             }
-
-
-            if (!character.Dead) //add HP based on natural healing
-                yield return CoroutineManager.Instance.StartCoroutine(character.UpdateFullness(action));
 
             //check for EXP gain again
             yield return CoroutineManager.Instance.StartCoroutine(CheckEXP());
@@ -288,9 +305,18 @@ namespace RogueEssence.Dungeon
                     yield return CoroutineManager.Instance.StartCoroutine(tile.Data.LandedOnTile(character));
                     character.WarpHistory.RemoveAt(character.WarpHistory.Count - 1);
                 }
+            }   
+
+            //check to make sure the character is on the same tile still, before moving on
+            if (character.CharLoc == landTile)
+            {
+                if (!character.WarpHistory.Contains(character.CharLoc))
+                {
+                    character.WarpHistory.Add(character.CharLoc);
+                    yield return CoroutineManager.Instance.StartCoroutine(CheckMobilityViolation(character));
+                    character.WarpHistory.RemoveAt(character.WarpHistory.Count - 1);
+                }
             }
-            else
-                yield return CoroutineManager.Instance.StartCoroutine(RecurseDisplacements(character));
         }
 
 
@@ -363,7 +389,7 @@ namespace RogueEssence.Dungeon
             //assumes they have the space
             MapItem item = ZoneManager.Instance.CurrentMap.Items[itemSlot];
 
-            ItemCheckContext context = new ItemCheckContext(character, item, new MapItem());
+            ItemCheckContext context = new ItemCheckContext(character, new MapItem(item), new MapItem());
 
             Team memberTeam = character.MemberTeam;
             if (item.IsMoney)
@@ -600,7 +626,7 @@ namespace RogueEssence.Dungeon
             }
         }
         
-        public IEnumerator<YieldInstruction> ProcessTileInteract(Character character, ActionResult result)
+        public IEnumerator<YieldInstruction> ProcessTileInteract(Character character, bool inFront, ActionResult result)
         {
             if (character.CantInteract)
             {
@@ -608,7 +634,10 @@ namespace RogueEssence.Dungeon
                 yield break;
             }
 
-            Tile tile = ZoneManager.Instance.CurrentMap.Tiles[character.CharLoc.X][character.CharLoc.Y];
+            Loc destLoc = character.CharLoc;
+            if (inFront)
+                destLoc = destLoc + character.CharDir.GetLoc();
+            Tile tile = ZoneManager.Instance.CurrentMap.Tiles[destLoc.X][destLoc.Y];
             if (String.IsNullOrEmpty(tile.Effect.ID))
                 throw new Exception("Attempted to trigger a nonexistent tile effect.  This should never happen.");
             else
@@ -757,7 +786,7 @@ namespace RogueEssence.Dungeon
 
         public void HandoutEXP()
         {
-            if (ZoneManager.Instance.CurrentZone.NoEXP)
+            if (ZoneManager.Instance.CurrentZone.ExpPercent <= 0)
             {
                 GainedEXP.Clear();
                 return;
@@ -773,7 +802,7 @@ namespace RogueEssence.Dungeon
 
                 if (!player.Dead && player.Level < DataManager.Instance.Start.MaxLevel)
                 {
-                    totalExp += GainedEXP[ii];
+                    totalExp += GainedEXP[ii] * ZoneManager.Instance.CurrentZone.ExpPercent / 100;
 
                     string growth = DataManager.Instance.GetMonster(player.BaseForm.Species).EXPTable;
                     GrowthData growthData = DataManager.Instance.GetGrowth(growth);
@@ -988,7 +1017,7 @@ namespace RogueEssence.Dungeon
             else
             {
                 yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.SetDialogue(Text.FormatKey("DLG_TEAM_FULL")));
-                yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.ProcessMenuCoroutine(new TeamMenu(true)));
+                yield return CoroutineManager.Instance.StartCoroutine(MenuManager.Instance.ProcessMenuCoroutine(new TeamMenu(MenuLabel.TEAM_MENU_SENDHOME, true)));
             }
         }
         
@@ -1059,9 +1088,17 @@ namespace RogueEssence.Dungeon
             yield return CoroutineManager.Instance.StartCoroutine(DropMapItem(mapItem, loc, start, false));
         }
 
-        public IEnumerator<YieldInstruction> DropMapItem(MapItem item, Loc loc, Loc start, bool silent)
+        /// <summary>
+        /// Drops the map item onto the map, bouncing it off invalid tiles till it finds a spot or is destroyed.
+        /// The item itself is altered (TileLoc).
+        /// </summary>
+        /// <param name="mapItem"></param>
+        /// <param name="loc"></param>
+        /// <param name="start"></param>
+        /// <param name="silent"></param>
+        /// <returns></returns>
+        public IEnumerator<YieldInstruction> DropMapItem(MapItem mapItem, Loc loc, Loc start, bool silent)
         {
-            MapItem mapItem = new MapItem(item);
             string itemName = mapItem.GetDungeonName();
 
             if (!ZoneManager.Instance.CurrentMap.CanItemLand(loc, false, false))
@@ -1072,6 +1109,12 @@ namespace RogueEssence.Dungeon
                 {
                     if (!silent)
                     {
+                        if (loc != start)
+                        {
+                            ItemAnim itemAnim = new ItemAnim(start * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), loc * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), mapItem.IsMoney ? GraphicsManager.MoneySprite : DataManager.Instance.GetItem(mapItem.Value).Sprite, GraphicsManager.TileSize / 2, 1);
+                            CreateAnim(itemAnim, DrawLayer.Normal);
+                            yield return new WaitForFrames(ItemAnim.ITEM_ACTION_TIME);
+                        }
                         LogMsg(Text.FormatKey("MSG_MAP_ITEM_LOST", itemName));
                         yield return CoroutineManager.Instance.StartCoroutine(DungeonScene.Instance.ProcessBattleFX(loc, loc, Dir8.Down, DataManager.Instance.ItemLostFX));
                     }
@@ -1084,13 +1127,13 @@ namespace RogueEssence.Dungeon
             {
                 if (!silent)
                 {
-                    ItemAnim itemAnim = new ItemAnim(start * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), loc * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), item.IsMoney ? GraphicsManager.MoneySprite : DataManager.Instance.GetItem(item.Value).Sprite, GraphicsManager.TileSize / 2, 1);
+                    ItemAnim itemAnim = new ItemAnim(start * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), loc * GraphicsManager.TileSize + new Loc(GraphicsManager.TileSize / 2), mapItem.IsMoney ? GraphicsManager.MoneySprite : DataManager.Instance.GetItem(mapItem.Value).Sprite, GraphicsManager.TileSize / 2, 1);
                     CreateAnim(itemAnim, DrawLayer.Normal);
                     yield return new WaitForFrames(ItemAnim.ITEM_ACTION_TIME);
                 }
             }
             Tile tile = ZoneManager.Instance.CurrentMap.GetTile(loc);
-            TerrainData terrain = tile.Data.GetData();
+            TerrainData terrain = (TerrainData)tile.Data.GetData();
             if (terrain.ItemLand == TerrainData.TileItemLand.Destroy)
             {
                 if (!silent)
@@ -1356,16 +1399,7 @@ namespace RogueEssence.Dungeon
             //face direction
             character.CharDir = dir.Reverse();
 
-            Loc endLoc = character.CharLoc;
-
-            //move to the point at range.
-            for (int ii = 0; ii < range; ii++)
-            {
-                //if the next location is blocked, stop.
-                if (ShotBlocked(character, endLoc, dir, Alignment.None, true, true))
-                    break;
-                endLoc = endLoc + dir.GetLoc();
-            }
+            Loc endLoc = DungeonScene.Instance.MoveShotUntilBlocked(character, character.CharLoc, dir, range, Alignment.None, true, true);
 
             yield return CoroutineManager.Instance.StartCoroutine(DungeonScene.Instance.ProcessBattleFX(character, character, DataManager.Instance.KnockbackFX));
 
@@ -1398,16 +1432,7 @@ namespace RogueEssence.Dungeon
 
         public IEnumerator<YieldInstruction> JumpTo(Character character, Dir8 dir, int range)
         {
-            Loc endLoc = character.CharLoc;
-                
-            //move to the point at range.
-            for (int ii = 0; ii < range; ii++)
-            {
-                //if the next location is blocked, stop.
-                if (ShotBlocked(character, endLoc, dir, Alignment.None, true, true))
-                    break;
-                endLoc = endLoc + dir.GetLoc();
-            }
+            Loc endLoc = DungeonScene.Instance.MoveShotUntilBlocked(character, character.CharLoc, dir, range, Alignment.None, true, true);
 
             //if the location is occupied, keep moving
             while (ZoneManager.Instance.CurrentMap.GetCharAtLoc(endLoc) != null)
@@ -1522,7 +1547,7 @@ namespace RogueEssence.Dungeon
             {
                 if (!player.Dead)
                 {
-                    if (player.CanSeeLoc(loc, player.GetTileSight()))
+                    if (player.CanSeeTileLoc(loc, player.GetTileSight()))
                         return true;
                 }
             }
@@ -1534,13 +1559,23 @@ namespace RogueEssence.Dungeon
             {
                 if (!player.Dead)
                 {
-                    if (player.CanSeeLoc(loc, player.GetCharSight()))
+                    if (player.CanSeeCharLoc(loc, player.GetCharSight()))
                         return true;
                 }
             }
             return false;
         }
 
+        public Loc MoveShotUntilBlocked(Character character, Loc loc, Dir8 dir, int range, Alignment blockedAlignments, bool useMobility, bool blockedByWall)
+        {
+            Loc endLoc = loc;
+            for (int ii = 0; ii < range; ii++)
+            {
+                if (!DungeonScene.Instance.ShotBlocked(character, endLoc, dir, blockedAlignments, useMobility, blockedByWall))
+                    endLoc = endLoc + dir.GetLoc();
+            }
+            return endLoc;
+        }
 
         public bool ShotBlocked(Character character, Loc loc, Dir8 dir, Alignment blockedAlignments, bool useMobility, bool blockedByWall)
         {
@@ -1572,7 +1607,7 @@ namespace RogueEssence.Dungeon
                 return true;
 
             Tile tile = ZoneManager.Instance.CurrentMap.Tiles[loc.X][loc.Y];
-            TerrainData terrain = tile.Data.GetData();
+            TerrainData terrain = (TerrainData)tile.Data.GetData();
             if (terrain.BlockLight)
                 return true;
             //TileData effect = DataManager.Instance.GetTile(tile.Effect.ID);
@@ -1652,7 +1687,7 @@ namespace RogueEssence.Dungeon
 
             if (tile != null)//TODO: make this not so hardcoded??
             {
-                TerrainData terrain = tile.Data.GetData();
+                TerrainData terrain = (TerrainData)tile.Data.GetData();
                 return (terrain.BlockType == TerrainData.Mobility.Lava || terrain.BlockType == TerrainData.Mobility.Block);
             }
 

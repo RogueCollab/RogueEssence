@@ -89,7 +89,8 @@ namespace RogueEssence.Content
             }
         }
 
-        public static string BASE_PATH { get => PathMod.ASSET_PATH + "Base/"; }
+        public const string SCREENSHOT_PATH = "SCREENSHOT/";
+
 
         public const string MUSIC_PATH = CONTENT_PATH + "Music/";
         public const string SOUND_PATH = CONTENT_PATH + "Sound/";
@@ -176,13 +177,23 @@ namespace RogueEssence.Content
 
         private static int windowZoom;
 
+        private static void graphicsZoomChanged()
+        {
+            float scale = WindowZoom;
+            Matrix zoomMatrix = Matrix.CreateScale(new Vector3(scale, scale, 1));
+            Matrix orthMatrix = zoomMatrix * Matrix.CreateOrthographicOffCenter(
+                0, WindowWidth, WindowHeight, 0, 0, 1);
+
+            MenuAlpha.Projection = orthMatrix;
+        }
+
         /// <summary>
         /// Game zoom based on window settings, affecting all graphics.  Independent of Zoom, which is used to zoom the map.
         /// </summary>
         public static int WindowZoom { get { return windowZoom; } }
         public static bool FullScreen { get { return graphics.IsFullScreen; } }
 
-        public static void SetWindowMode(int mode)
+        public static void SetWindowMode(int mode, bool preStartup = false)
         {
             if (mode == 0)
             {
@@ -205,7 +216,9 @@ namespace RogueEssence.Content
                 graphics.PreferredBackBufferWidth = WindowWidth;
                 graphics.PreferredBackBufferHeight = WindowHeight;
             }
-            graphics.ApplyChanges();
+
+            if (!preStartup)
+                graphics.ApplyChanges();
 
             ZoomChanged?.Invoke();
         }
@@ -256,6 +269,10 @@ namespace RogueEssence.Content
         public static CharaIndexNode CharaIndex { get; private set; }
         public static CharaIndexNode PortraitIndex { get; private set; }
 
+        public static AlphaTestEffect MenuAlpha { get; private set; }
+        public static DepthStencilState MenuPreStencil { get; private set; }
+        public static DepthStencilState MenuPostStencil { get; private set; }
+
         public static BaseSheet DivTex { get; private set; }
         public static TileSheet MenuBG { get; private set; }
         public static TileSheet MenuBorder { get; private set; }
@@ -299,7 +316,7 @@ namespace RogueEssence.Content
 
         public static void InitParams()
         {
-            string path = BASE_PATH + "GFXParams.xml";
+            string path = PathMod.BASE_PATH + "GFXParams.xml";
             //try to load from file
 
             try
@@ -405,7 +422,7 @@ namespace RogueEssence.Content
         {
             graphics = newGraphics;
             Zoom = GameZoom.x1;
-            SetWindowMode(mode);
+            SetWindowMode(mode, true);
         }
 
         public static void InitSystem(GraphicsDevice graphics)
@@ -420,14 +437,37 @@ namespace RogueEssence.Content
             Pixel = new BaseSheet(1, 1);
             Pixel.BlitColor(Color.White, 1, 1, 0, 0);
 
-            Splash = BaseSheet.Import(BASE_PATH + "Splash.png");
-            MarkerShadow = BaseSheet.Import(BASE_PATH + "MarkerShadow.png");
+            Splash = BaseSheet.Import(PathMod.BASE_PATH + "Splash.png");
+            MarkerShadow = BaseSheet.Import(PathMod.BASE_PATH + "MarkerShadow.png");
 
-            SysFont = LoadFontFull(BASE_PATH + "system.font");
+            SysFont = LoadFontFull(PathMod.BASE_PATH + "system.font");
         }
 
         public static void loadStatic()
         {
+            //load menu alpha
+            MenuAlpha = new AlphaTestEffect(GraphicsDevice);
+
+            MenuPreStencil = new DepthStencilState
+            {
+                StencilEnable = true,
+                StencilFunction = CompareFunction.Always,
+                StencilPass = StencilOperation.Replace,
+                ReferenceStencil = 1,
+                DepthBufferEnable = false,
+            };
+
+            MenuPostStencil = new DepthStencilState
+            {
+                StencilEnable = true,
+                StencilFunction = CompareFunction.LessEqual,
+                StencilPass = StencilOperation.Keep,
+                ReferenceStencil = 1,
+                DepthBufferEnable = false,
+            };
+            graphicsZoomChanged();
+
+
             //load menu data
             MenuBG = TileSheet.Import(Text.ModLangPath(PathMod.ModPath(UI_PATH + "MenuBG.png")), 8, 8);
                
@@ -464,6 +504,8 @@ namespace RogueEssence.Content
             Title = BaseSheet.Import(Text.ModLangPath(PathMod.ModPath(UI_PATH + "Title.png")));
             Subtitle = BaseSheet.Import(Text.ModLangPath(PathMod.ModPath(UI_PATH + "Enter.png")));
 
+            ZoomChanged -= graphicsZoomChanged;
+
             DiagManager.Instance.LoadMsg = "Loading Font";
 
             //load font
@@ -478,6 +520,8 @@ namespace RogueEssence.Content
             DiagManager.Instance.LoadMsg = "Loading Graphics";
 
             loadStatic();
+
+            ZoomChanged += graphicsZoomChanged;
 
             LoadContentParams();
             
@@ -524,7 +568,15 @@ namespace RogueEssence.Content
 
         private static void unloadStatic()
         {
+            DiagManager.Instance.LoadMsg = "Unloading Font";
+            EXPFont.Dispose();
+            HealFont.Dispose();
+            DamageFont.Dispose();
+            DungeonFont.Dispose();
+            TextFont.Dispose();
+
             DiagManager.Instance.LoadMsg = "Unloading Graphics";
+
             Subtitle.Dispose();
             Title.Dispose();
             MarkerShadow.Dispose();
@@ -543,11 +595,7 @@ namespace RogueEssence.Content
             PicBorder.Dispose();
             MenuBorder.Dispose();
             MenuBG.Dispose();
-            EXPFont.Dispose();
-            HealFont.Dispose();
-            DamageFont.Dispose();
-            DungeonFont.Dispose();
-            TextFont.Dispose();
+            MenuAlpha.Dispose();
         }
 
         public static void Unload()
@@ -582,7 +630,7 @@ namespace RogueEssence.Content
         {
             if ((conversionFlags & AssetType.Font) != AssetType.None)
             {
-                Dev.ImportHelper.ImportFonts(PathMod.DEV_PATH + "Font/", BASE_PATH + "{0}.font", "system");
+                Dev.ImportHelper.ImportFonts(PathMod.DEV_PATH + "Font/", PathMod.BASE_PATH + "{0}.font", "system");
                 Dev.ImportHelper.ImportFonts(PathMod.DEV_PATH + "Font/", PathMod.HardMod(FONT_PATTERN), "green", "blue", "yellow", "text", "text.zh-hans", "banner");
             }
             if ((conversionFlags & AssetType.Chara) != AssetType.None)
@@ -620,7 +668,7 @@ namespace RogueEssence.Content
                 // New format (image data & auto tiles):
                 Dev.DtefImportHelper.ImportAllDtefTiles(PathMod.DEV_PATH + "TileDtef/", PathMod.HardMod(TILE_PATTERN));
                 
-                Dev.DevHelper.IndexNamedData(DataManager.DATA_PATH + "AutoTile/", typeof(AutoTileData));
+                Dev.DevHelper.IndexNamedData(DataManager.DATA_PATH + "AutoTile/");
             }
             
             if ((conversionFlags & AssetType.Tile) != AssetType.None || (conversionFlags & AssetType.Autotile) != AssetType.None)
@@ -1153,6 +1201,14 @@ namespace RogueEssence.Content
             obj.Dispose();
         }
 
+        public static void SaveScreenshot(Texture2D gameScreen)
+        {
+            if (!Directory.Exists(PathMod.FromApp(SCREENSHOT_PATH)))
+                Directory.CreateDirectory(PathMod.FromApp(SCREENSHOT_PATH));
+            string outPath = Text.GetNonConflictingSavePath(PathMod.FromApp(SCREENSHOT_PATH), String.Format("{0:yyyy-MM-dd_HH-mm-ss}", DateTime.Now), ".png");
+            using (Stream stream = new FileStream(PathMod.FromApp(SCREENSHOT_PATH) + outPath + ".png", FileMode.Create, FileAccess.Write, FileShare.None))
+                BaseSheet.ExportTex(stream, gameScreen);
+        }
     }
 
 }

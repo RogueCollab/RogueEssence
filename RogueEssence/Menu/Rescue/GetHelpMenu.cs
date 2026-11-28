@@ -15,9 +15,11 @@ namespace RogueEssence.Menu
 
         public ExchangeRescueState CurrentState;
 
-        public GetHelpMenu()
+        public GetHelpMenu() : this(MenuLabel.RESCUE_MENU_GET_HELP) { }
+        public GetHelpMenu(string label)
             : base()
         {
+            Label = label;
             yourSummary = new SummaryMenu(Rect.FromPoints(new Loc(Bounds.Start.X, Bounds.End.Y),
                 new Loc(Bounds.End.X, Bounds.End.Y + LINE_HEIGHT + GraphicsManager.MenuBG.TileHeight * 2)));
             yourStatus = new MenuText("",
@@ -137,7 +139,7 @@ namespace RogueEssence.Menu
                     if (getHelp.CurrentState == ExchangeRescueState.AOKTrading || getHelp.CurrentState == ExchangeRescueState.Completed)
                     {
                         //save the AOK file
-                        DataManager.SaveRescueMail(PathMod.NoMod(DataManager.RESCUE_IN_PATH + DataManager.AOK_FOLDER), getHelp.OfferedMail, false);
+                        DataManager.SaveRescueMail(PathMod.FromApp(DataManager.RESCUE_IN_PATH + DataManager.AOK_FOLDER), getHelp.OfferedMail, false);
                         if (!String.IsNullOrEmpty(getHelp.OfferedMail.OfferedItem.Value))
                         {
                             //deduct your reward and save it to the base file

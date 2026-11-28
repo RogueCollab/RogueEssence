@@ -2,13 +2,10 @@
 using RogueElements;
 using RogueEssence.Data;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using RogueEssence.Content;
 using RogueEssence.Dungeon;
 using System;
-using KeraLua;
 using RogueEssence.Ground;
-using RogueEssence.Script;
 
 namespace RogueEssence.Menu
 {
@@ -19,8 +16,7 @@ namespace RogueEssence.Menu
         private bool inReplay;
 
         MenuText menuTimer;
-        
-        public List<MenuTextChoice> Choices { get; set; }
+
         public List<IMenuElement> TitleElements { get; set; }
         public List<IMenuElement> SummaryElements { get; set; }
         
@@ -29,9 +25,10 @@ namespace RogueEssence.Menu
         public Rect TitleMenuBounds { get; set; }
         public SummaryMenu SummaryMenu { get; set; }
         public Rect SummaryMenuBounds { get; set; }
-        public MainMenu()
+        public MainMenu() : this(MenuLabel.MAIN_MENU) { }
+        public MainMenu(string label)
         {
-            Choices = new List<MenuTextChoice>();
+            Label = label;
             TitleElements = new List<IMenuElement>();
             SummaryElements = new List<IMenuElement>();
         }
@@ -52,7 +49,7 @@ namespace RogueEssence.Menu
             Choices.Clear();
             if (CharData.MAX_SKILL_SLOTS > 0)
             {
-                Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_MAIN_SKILLS"), () =>
+                Choices.Add(new MenuTextChoice(MenuLabel.MAIN_SKILLS, Text.FormatKey("MENU_MAIN_SKILLS"), () =>
                 {
                     int mainIndex = DataManager.Instance.Save.ActiveTeam.LeaderIndex;
                     if (GameManager.Instance.CurrentScene == DungeonScene.Instance)
@@ -64,40 +61,41 @@ namespace RogueEssence.Menu
                     MenuManager.Instance.AddMenu(new SkillMenu(mainIndex), false);
                 }));
             }
-            Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_MAIN_INVENTORY"), () => { MenuManager.Instance.AddMenu(new ItemMenu(), false); }, invEnabled, invEnabled ? Color.White : Color.Red));
+            Choices.Add(new MenuTextChoice(MenuLabel.MAIN_INVENTORY, Text.FormatKey("MENU_MAIN_INVENTORY"), () => { MenuManager.Instance.AddMenu(new ItemMenu(), false); }, invEnabled, invEnabled ? Color.White : Color.Red));
 
             bool hasTactics = (DataManager.Instance.Save.ActiveTeam.Players.Count > 1);
             inReplay = (DataManager.Instance.CurrentReplay != null);
-            Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_TACTICS_TITLE"), () => { MenuManager.Instance.AddMenu(new TacticsMenu(), false); }, (hasTactics && !inReplay), (hasTactics && !inReplay) ? Color.White : Color.Red));
-            Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_TEAM_TITLE"), () => { MenuManager.Instance.AddMenu(new TeamMenu(false), false); }));
+            Choices.Add(new MenuTextChoice(MenuLabel.MAIN_TACTICS, Text.FormatKey("MENU_TACTICS_TITLE"), () => { MenuManager.Instance.AddMenu(new TacticsMenu(), false); }, (hasTactics && !inReplay), (hasTactics && !inReplay) ? Color.White : Color.Red));
+            Choices.Add(new MenuTextChoice(MenuLabel.MAIN_TEAM, Text.FormatKey("MENU_TEAM_TITLE"), () => { MenuManager.Instance.AddMenu(new TeamMenu(false), false); }));
 
             if (GameManager.Instance.CurrentScene == DungeonScene.Instance)
             {
                 bool hasGround = DungeonScene.Instance.CanCheckGround();
-                Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_GROUND_TITLE"), checkGround, (hasGround && !inReplay), (hasGround && !inReplay) ? Color.White : Color.Red));
+                Choices.Add(new MenuTextChoice(MenuLabel.MAIN_GROUND, Text.FormatKey("MENU_GROUND_TITLE"), checkGround, hasGround, hasGround ? Color.White : Color.Red));
             }
 
-            Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_OTHERS_TITLE"), () => { MenuManager.Instance.AddMenu(OthersMenu.InitDefaultOthersMenu(), false); }));
+            Choices.Add(new MenuTextChoice(MenuLabel.MAIN_OTHERS, Text.FormatKey("MENU_OTHERS_TITLE"), () => { MenuManager.Instance.AddMenu(OthersMenu.InitDefaultOthersMenu(), false); }));
             
             if (ZoneManager.Instance.InDevZone)
-                Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_MAIN_EDITOR_RETURN"), ReturnToEditorAction));
+                Choices.Add(new MenuTextChoice("EDITOR_RETURN", Text.FormatKey("MENU_MAIN_EDITOR_RETURN"), ReturnToEditorAction));
             else if (!inReplay)
             {
                 if (((GameManager.Instance.CurrentScene == DungeonScene.Instance)) || DataManager.Instance.Save is RogueProgress)
-                    Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_REST_TITLE"), () => { MenuManager.Instance.AddMenu(new RestMenu(), false); }));
+                    Choices.Add(new MenuTextChoice(MenuLabel.MAIN_REST, Text.FormatKey("MENU_REST_TITLE"), () => { MenuManager.Instance.AddMenu(new RestMenu(), false); }));
                 else
-                    Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_MAIN_SAVE"), SaveAction));
+                    Choices.Add(new MenuTextChoice(MenuLabel.MAIN_SAVE, Text.FormatKey("MENU_MAIN_SAVE"), SaveAction));
             }
             else
             
-            Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_REPLAY_TITLE"), () => { MenuManager.Instance.AddMenu(new ReplayMenu(), false); }));
-            Choices.Add(new MenuTextChoice(Text.FormatKey("MENU_EXIT"), MenuManager.Instance.RemoveMenu));
+            Choices.Add(new MenuTextChoice("REPLAY", Text.FormatKey("MENU_REPLAY_TITLE"), () => { MenuManager.Instance.AddMenu(new ReplayMenu(), false); }));
+            Choices.Add(new MenuTextChoice("EXIT", Text.FormatKey("MENU_EXIT"), MenuManager.Instance.RemoveMenu));
         }
 
         public void SetupTitleAndSummary()
         {
             MenuWidth = CalculateChoiceLength(Choices, 72);
-            
+            SummaryMenus.Clear();
+
             TitleElements.Clear();
             TitleMenuBounds = Rect.FromPoints(new Loc(MenuWidth + 16, 32),
                 new Loc(GraphicsManager.ScreenWidth - 16, 32 + LINE_HEIGHT + GraphicsManager.MenuBG.TileHeight * 2));
@@ -191,10 +189,12 @@ namespace RogueEssence.Menu
             Initialize(new Loc(16, 16), MenuWidth, Choices.ToArray(), Math.Min(Math.Max(0, defaultChoice), Choices.Count - 1));
 
             TitleMenu = new SummaryMenu(TitleMenuBounds);
-            TitleMenu.Elements = TitleElements;
+            TitleMenu.Elements.AddRange(TitleElements);
+            SummaryMenus.Add(TitleMenu);
 
             SummaryMenu = new SummaryMenu(SummaryMenuBounds);
-            SummaryMenu.Elements = SummaryElements;
+            SummaryMenu.Elements.AddRange(SummaryElements);
+            SummaryMenus.Add(SummaryMenu);
         }
 
         private void checkGround()
@@ -206,17 +206,6 @@ namespace RogueEssence.Menu
         {
             defaultChoice = CurrentChoice;
             base.ChoiceChanged();
-        }
-
-        public override void Draw(SpriteBatch spriteBatch)
-        {
-            if (!Visible)
-                return;
-            base.Draw(spriteBatch);
-
-            //draw other windows
-            TitleMenu.Draw(spriteBatch);
-            SummaryMenu.Draw(spriteBatch);
         }
 
 

@@ -1,7 +1,6 @@
 ﻿using System.Collections.Generic;
 using RogueElements;
 using RogueEssence.Content;
-using RogueEssence.Dungeon;
 using RogueEssence.Data;
 using System;
 
@@ -18,8 +17,10 @@ namespace RogueEssence.Menu
         public GameProgress Ending;
         public int Page;
 
-        public TrailResultsMenu(GameProgress ending, int page)
+        public TrailResultsMenu(GameProgress ending, int page) : this(MenuLabel.RESULTS_MENU_TRAIL, ending, page) { }
+        public TrailResultsMenu(string label, GameProgress ending, int page)
         {
+            Label = label;
             Bounds = Rect.FromPoints(new Loc(GraphicsManager.ScreenWidth / 2 - 140, 16), new Loc(GraphicsManager.ScreenWidth / 2 + 140, 224));
             Ending = ending;
             Page = page;
@@ -33,13 +34,13 @@ namespace RogueEssence.Menu
             TrailPoints = new MenuText[displayTotal];
             for (int ii = 0; ii < displayTotal; ii++)
             {
-                TrailPoints[ii] = new MenuText(trailData[ii], new Loc(GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * ii + TitledStripMenu.TITLE_OFFSET));
+                TrailPoints[ii] = new MenuText(trailData[ii + Page * MAX_LINES], new Loc(GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * ii + TitledStripMenu.TITLE_OFFSET));
             }
 
             base.Initialize();
         }
 
-        public override IEnumerable<IMenuElement> GetElements()
+        protected override IEnumerable<IMenuElement> GetDrawElements()
         {
             yield return Title;
             yield return Div;

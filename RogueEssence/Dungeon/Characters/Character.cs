@@ -17,7 +17,7 @@ namespace RogueEssence.Dungeon
     [Serializable]
     public class Character : CharData, ICharSprite, IEntityWithLuaData, IPointQuadStorable, IPreviewable, ITurnChar
     {
-
+        public const int MAX_MISS_CHAIN = 1;
         public const int MAX_FULLNESS = 100;
 
         public const int MAX_SPEED = 3;
@@ -36,7 +36,10 @@ namespace RogueEssence.Dungeon
                     if (!String.IsNullOrEmpty(Nickname))
                         return Nickname;
                     else
-                        return DataManager.Instance.GetMonster(BaseForm.Species).Name.ToLocal();
+                    {
+                        EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Monster];
+                        return idx.Get(BaseForm.Species).Name.ToLocal();
+                    }
                 }
                 else
                 {
@@ -63,7 +66,10 @@ namespace RogueEssence.Dungeon
                     if (!String.IsNullOrEmpty(Nickname))
                         name = Nickname;
                     else
-                        name = DataManager.Instance.GetMonster(BaseForm.Species).Name.ToLocal();
+                    {
+                        EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Monster];
+                        name = idx.Get(BaseForm.Species).Name.ToLocal();
+                    }
                 }
                 else
                 {
@@ -232,7 +238,13 @@ namespace RogueEssence.Dungeon
         public Dir8 CharDir
         {
             get { return currentCharAction.CharDir; }
-            set { currentCharAction.CharDir = value; }
+            set
+            {
+                if (value > Dir8.None && value <= Dir8.DownRight)
+                    currentCharAction.CharDir = value;
+                else
+                    throw new ArgumentException(String.Format("Cannot set CharDir to {0}!", value));
+            }
         }
 
         public bool HideShadow
@@ -262,19 +274,19 @@ namespace RogueEssence.Dungeon
         public Dictionary<string, StatusEffect> StatusEffects;
 
         /// <summary>
-        /// Guaranteed to hit next attack
+        /// Times missed
         /// </summary>
-        public bool MustHitNext;
+        public int MissChain;
+
+        public bool MustHitNext
+        {
+            get { return MissChain >= MAX_MISS_CHAIN; }
+        }
 
         /// <summary>
         /// The number of turns this character must wait before being able to move again.
         /// </summary>
         public int TurnWait { get; set; }
-
-        /// <summary>
-        /// The number of turn tiers that this character has moved OR acted on.
-        /// </summary>
-        public int TiersUsed { get; set; }
 
         /// <summary>
         /// Whether the character has made an action during this map turn.  Only one action per map turn permitted.
@@ -305,6 +317,11 @@ namespace RogueEssence.Dungeon
         public bool StopItemAtHit;
 
         /// <summary>
+        /// Will act as AI even if controlled
+        /// </summary>
+        public bool ForceAI;
+
+        /// <summary>
         /// Will move erratically
         /// </summary>
         public bool MovesScrambled;
@@ -330,6 +347,8 @@ namespace RogueEssence.Dungeon
         //visibility and sight
         public Map.SightRange TileSight;
         public Map.SightRange CharSight;
+        public int TileSightRadius = -1;
+        public int CharSightRadius = -1;
         //sprite is not visible and information about the entity is unavailable
         public bool Unidentifiable;
         //position is not visible
@@ -396,8 +415,10 @@ namespace RogueEssence.Dungeon
             StatusesTargetingThis = new List<StatusRef>();
             TileSight = Map.SightRange.Any;
             CharSight = Map.SightRange.Any;
+            TileSightRadius = -1;
+            CharSightRadius = -1;
 
-            BackRef = new TempCharBackRef(false, -1);
+            BackRef = new TempCharBackRef(-1);
         }
 
         public Character(CharData baseChar)
@@ -418,7 +439,11 @@ namespace RogueEssence.Dungeon
             {
                 Skill newState = null;
                 if (!String.IsNullOrEmpty(BaseSkills[ii].SkillNum))
-                    newState = new Skill(BaseSkills[ii].SkillNum, DataManager.Instance.GetSkill(BaseSkills[ii].SkillNum).BaseCharges);
+                {
+                    EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Skill];
+                    SkillDataSummary summary = (SkillDataSummary)idx.Get(BaseSkills[ii].SkillNum);
+                    newState = new Skill(BaseSkills[ii].SkillNum, summary.BaseCharges);
+                }
                 else
                     newState = new Skill();
                 Skills.Add(new BackReference<Skill>(newState, ii));
@@ -451,8 +476,10 @@ namespace RogueEssence.Dungeon
             StatusesTargetingThis = new List<StatusRef>();
             TileSight = Map.SightRange.Any;
             CharSight = Map.SightRange.Any;
+            TileSightRadius = -1;
+            CharSightRadius = -1;
 
-            BackRef = new TempCharBackRef(false, -1);
+            BackRef = new TempCharBackRef(-1);
 
             UpdateFrame();
         }
@@ -476,6 +503,7 @@ namespace RogueEssence.Dungeon
 
             for (int ii = 0; ii < CharData.MAX_INTRINSIC_SLOTS; ii++)
                 character.BaseIntrinsics[ii] = this.BaseIntrinsics[ii];
+            character.FormIntrinsicSlot = this.FormIntrinsicSlot;
 
             Character new_mob = new Character(character);
             team.Players.Add(new_mob);
@@ -497,7 +525,18 @@ namespace RogueEssence.Dungeon
             return new_mob;
         }
 
+        /// <summary>
+        /// When the character is removed from the map, we need to revert form changes and remove statuses
+        /// </summary>
         public void OnRemove()
+        {
+            clearStatus(false);
+
+            //Do not refresh types and intrinsics from the character to avoid triggering effects on death that have been wiped
+            RestoreForm(true);
+        }
+
+        private void clearStatus(bool includeCarryOver)
         {
             //remove all status from this character without saying anything
             List<string> keys = new List<string>();
@@ -506,7 +545,7 @@ namespace RogueEssence.Dungeon
             {
                 StatusEffect status = StatusEffects[keys[ii]];
                 StatusData data = (StatusData)status.GetData();
-                if (data.CarryOver)
+                if (!includeCarryOver && data.CarryOver)
                     continue;
                 StatusEffects.Remove(keys[ii]);
                 //need to remove the backreferences on their targets
@@ -525,9 +564,6 @@ namespace RogueEssence.Dungeon
                 if (otherStatus != null)
                     otherStatus.TargetChar = null;
             }
-
-            //Do not refresh types and intrinsics from the character to avoid triggering effects on death that have been wiped
-            RestoreForm(false);
         }
 
         private List<int> baseRestore()
@@ -553,7 +589,9 @@ namespace RogueEssence.Dungeon
                 Skill newState = null;
                 if (!String.IsNullOrEmpty(BaseSkills[ii].SkillNum))
                 {
-                    int baseCharges = DataManager.Instance.GetSkill(BaseSkills[ii].SkillNum).BaseCharges + ChargeBoost;
+                    EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Skill];
+                    SkillDataSummary summary = (SkillDataSummary)idx.Get(BaseSkills[ii].SkillNum);
+                    int baseCharges = summary.BaseCharges + ChargeBoost;
                     BaseSkills[ii].Charges = baseCharges;
                     newState = new Skill(BaseSkills[ii].SkillNum, baseCharges, turnOn[ii]);
                 }
@@ -580,7 +618,11 @@ namespace RogueEssence.Dungeon
             return skillIndices;
         }
 
-        public void FullRestore()
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="fullRefresh">True if you want to carry out a refresh, false otherwise</param>
+        public void FullRestore(bool fullRefresh = true)
         {
             if (Dead)
             {
@@ -590,9 +632,10 @@ namespace RogueEssence.Dungeon
 
             List<int> skillIndices = baseRestore();
 
-            OnSkillsChanged(skillIndices.ToArray());
+            if (fullRefresh)
+                OnSkillsChanged(skillIndices.ToArray());
 
-            RefreshTraits();
+            RefreshTraits(fullRefresh);
         }
 
         public bool HasElement(string element)
@@ -628,14 +671,7 @@ namespace RogueEssence.Dungeon
             Element2 = DataManager.Instance.GetMonster(CurrentForm.Species).Forms[CurrentForm.Form].Element2;
 
             //remap intrinsic to be the corresponding intrinsic of the new form
-            MonsterData dex = DataManager.Instance.GetMonster(BaseForm.Species);
-            BaseMonsterForm form = dex.Forms[BaseForm.Form];
-
-            int prevIndex = 0;
-            if (form.Intrinsic2 == BaseIntrinsics[0])
-                prevIndex = 1;
-            else if (form.Intrinsic3 == BaseIntrinsics[0])
-                prevIndex = 2;
+            int prevIndex = FormIntrinsicSlot;
 
             MonsterData newDex = DataManager.Instance.GetMonster(CurrentForm.Species);
             BaseMonsterForm newForm = newDex.Forms[CurrentForm.Form];
@@ -713,54 +749,6 @@ namespace RogueEssence.Dungeon
             OnSkillsChanged(skillIndices.ToArray());
 
             RefreshTraits();
-        }
-
-        public IEnumerator<YieldInstruction> UpdateFullness(bool combat)
-        {
-            int recovery = (combat ? 0 : 12);
-
-            int residual = 0;
-            if (MemberTeam == DungeonScene.Instance.ActiveTeam && MemberTeam.Leader == this)
-            {
-                residual = 80;
-            }
-
-            int prevFullness = Fullness;
-            Fullness -= (residual + FullnessRemainder) / 1000;
-            FullnessRemainder = (residual + FullnessRemainder) % 1000;
-
-            if (MemberTeam == DungeonScene.Instance.ActiveTeam)
-            {
-                if (Fullness <= 0 && prevFullness > 0)
-                    DungeonScene.Instance.LogMsg(Text.FormatKey("MSG_HUNGER_EMPTY", GetDisplayName(true)));
-                else if (Fullness <= 10 && prevFullness > 10)
-                {
-                    DungeonScene.Instance.LogMsg(Text.FormatKey("MSG_HUNGER_CRITICAL", GetDisplayName(true)));
-                    GameManager.Instance.SE(GraphicsManager.HungerSE);
-                }
-                else if (Fullness <= 20 && prevFullness > 20)
-                {
-                    DungeonScene.Instance.LogMsg(Text.FormatKey("MSG_HUNGER_LOW", GetDisplayName(true)));
-                    GameManager.Instance.SE(GraphicsManager.HungerSE);
-                }
-            }
-            else
-            {
-                if (Fullness <= 0 && prevFullness > 0)
-                    DungeonScene.Instance.LogMsg(Text.FormatKey("MSG_HUNGER_EMPTY_FOE", GetDisplayName(false)));
-            }
-
-            if (Fullness <= 0)
-            {
-                Fullness = 0;
-                FullnessRemainder = 0;
-
-                if (MemberTeam == DungeonScene.Instance.ActiveTeam)
-                    GameManager.Instance.SE(GraphicsManager.HungerSE);
-                recovery = -60;
-            }
-
-            yield return CoroutineManager.Instance.StartCoroutine(ModifyHP(MaxHP * recovery));
         }
 
         public IEnumerator<YieldInstruction> ModifyHP(int residualHP)
@@ -890,7 +878,10 @@ namespace RogueEssence.Dungeon
                 }
             }
 
-            OnRemove();
+            //clear all status
+            clearStatus(false);
+            //Do not refresh types and intrinsics from the character to avoid triggering effects on death that have been wiped
+            RestoreForm(false);
 
             DefeatAt = ZoneManager.Instance.CurrentMap.GetColoredName();
             //}
@@ -918,7 +909,10 @@ namespace RogueEssence.Dungeon
                     }
                 }
 
-                OnRemove();
+                //clear all status
+                clearStatus(false);
+                //Do not refresh types and intrinsics from the character to avoid triggering effects on death that have been wiped
+                RestoreForm(false);
 
                 DefeatAt = ZoneManager.Instance.CurrentMap.GetColoredName();
                 //DefeatDungeon = ZoneManager.Instance.CurrentZoneID;
@@ -1180,7 +1174,13 @@ namespace RogueEssence.Dungeon
             RefreshTraits();
         }
 
-        public void LearnIntrinsic(string intrinsicNum, int slot = -1)
+        /// <summary>
+        /// Gives the character a new base intrinsic, updating all current intrinsic backreferences.
+        /// </summary>
+        /// <param name="intrinsicNum">The intrinsic to learn</param>
+        /// <param name="slot">The slot to replace the new intrinsic into.  -1 to add it to the earliest available slot.</param>
+        /// <exception cref="Exception"></exception>
+        public void LearnIntrinsic(string intrinsicNum, int slot = -1, bool refresh = true)
         {
             if (slot == -1)
             {
@@ -1197,25 +1197,26 @@ namespace RogueEssence.Dungeon
             if (slot == -1)
                 throw new Exception("No more room for intrinsics!");
 
-            BaseIntrinsics[slot] = intrinsicNum;
+            SetBaseIntrinsic(intrinsicNum, slot);
             for (int ii = Intrinsics.Count - 1; ii >= 0; ii--)
             {
                 if (Intrinsics[ii].BackRef == slot)
                     Intrinsics[ii].Element = new Intrinsic(BaseIntrinsics[slot]);
             }
 
-            RefreshTraits();
+            if (refresh)
+                RefreshTraits();
         }
 
 
-        public void ChangeSkill(int slot, string skillNum, int charges)
+        public void ChangeSkill(int slot, string skillNum, int charges, bool enabled)
         {
             if (!String.IsNullOrEmpty(skillNum))
             {
                 int maxCharges = DataManager.Instance.GetSkill(skillNum).BaseCharges + ChargeBoost;
                 if (charges < 0)
                     charges = maxCharges;
-                Skills[slot] = new BackReference<Skill>(new Skill(skillNum, Math.Min(charges, maxCharges)), -1);
+                Skills[slot] = new BackReference<Skill>(new Skill(skillNum, Math.Min(charges, maxCharges), enabled), -1);
             }
             else
                 Skills[slot] = new BackReference<Skill>(new Skill(), -1);
@@ -1223,8 +1224,12 @@ namespace RogueEssence.Dungeon
             RefreshTraits();
         }
 
+        public void SetSkillLocking(int slot, bool lck)
+        {
+            BaseSkills[slot].CanForget = !lck;
+        }
 
-        public void DeleteSkill(int slot, bool refresh=true)
+        public void DeleteSkill(int slot, bool fullRefresh = true)
         {
             BaseSkills.RemoveAt(slot);
             BaseSkills.Add(new SlotSkill());
@@ -1250,13 +1255,21 @@ namespace RogueEssence.Dungeon
                 skillIndices.RemoveAt(slot);
                 skillIndices.Insert(slot, -1);
 
-                OnSkillsChanged(skillIndices.ToArray());
+                if (fullRefresh)
+                    OnSkillsChanged(skillIndices.ToArray());
             }
-            if (refresh)
-                RefreshTraits();
+            RefreshTraits(fullRefresh);
         }
 
-        public void LearnSkill(string skillNum, bool enabled, bool refresh = true)
+
+
+        /// <summary>
+        /// Gives the character a new skill, placing it in the earliest available slot.
+        /// </summary>
+        /// <param name="skillNum"></param>
+        /// <param name="enabled"></param>
+        /// <param name="fullRefresh"></param>
+        public void LearnSkill(string skillNum, bool enabled, bool fullRefresh = true)
         {
             int newSlot = 0;
             foreach (SlotSkill skill in BaseSkills)
@@ -1265,16 +1278,24 @@ namespace RogueEssence.Dungeon
                     newSlot++;
             }
             if (newSlot < MAX_SKILL_SLOTS)
-                ReplaceSkill(skillNum, newSlot, enabled, refresh);
+                ReplaceSkill(skillNum, newSlot, enabled, fullRefresh);
         }
-        public void ReplaceSkill(string skillNum, int newSlot, bool enabled, bool refresh = true)
+
+        /// <summary>
+        /// Replaces an existing skill in the specified slot with a new one.
+        /// </summary>
+        /// <param name="skillNum"></param>
+        /// <param name="newSlot"></param>
+        /// <param name="enabled"></param>
+        /// <param name="fullRefresh"></param>
+        public void ReplaceSkill(string skillNum, int newSlot, bool enabled, bool fullRefresh = true)
         {
             List<int> skillIndices = baseReplaceSkill(skillNum, newSlot, enabled);
 
-            OnSkillsChanged(skillIndices.ToArray());
+            if (fullRefresh)
+                OnSkillsChanged(skillIndices.ToArray());
 
-            if (refresh)
-                RefreshTraits();
+            RefreshTraits(fullRefresh);
         }
 
         private List<int> baseReplaceSkill(string skillNum, int newSlot, bool enabled)
@@ -1560,6 +1581,7 @@ namespace RogueEssence.Dungeon
             CanRemoveStuck = false;
             StopItemAtHit = false;
 
+            ForceAI = false;
             MovesScrambled = false;
 
             ChargeSaver = false;
@@ -1576,6 +1598,8 @@ namespace RogueEssence.Dungeon
 
             TileSight = Map.SightRange.Any;
             CharSight = Map.SightRange.Any;
+            TileSightRadius = -1;
+            CharSightRadius = -1;
 
             //Mobility
             Mobility = TerrainData.Mobility.Passable;
@@ -1591,12 +1615,17 @@ namespace RogueEssence.Dungeon
             }
         }
 
+        private bool isInDungeonMap()
+        {
+            return GameManager.Instance.CurrentScene == DungeonScene.Instance;
+        }
+
         private void refreshProximity()
         {
             int oldProximity = Proximity;
             Proximity = -1;
 
-            if (GameManager.Instance.CurrentScene == DungeonScene.Instance)
+            if (isInDungeonMap())
             {
                 foreach ((PassiveActive owner, ProximityPassive passive) proximityTuple in findProximityPassives())
                     Proximity = Math.Max(Proximity, proximityTuple.passive.ProximityEvent.Radius);
@@ -1607,20 +1636,27 @@ namespace RogueEssence.Dungeon
         }
 
         //should work in dungeon and ground modes (ground modes will have certain passives disabled, such as map effects/positional effects
-        public void RefreshTraits()
+        public void RefreshTraits(bool fullRefresh = true)
         {
             TerrainData.Mobility oldMobility = Mobility;
+            Map.SightRange oldTileSight = TileSight;
+            int oldTileSightRadius = TileSightRadius;
 
             baseRefresh();
 
-            refreshProximity();
+            if (fullRefresh)
+            {
+                refreshProximity();
 
-            OnRefresh();
+                OnRefresh();
+
+                if (TileSight != oldTileSight || TileSightRadius != oldTileSightRadius)
+                    MemberTeam?.ContainingMap?.SightChangedChars.Add(this);
+                if (Mobility != oldMobility)
+                    MemberTeam?.ContainingMap?.DisplacedChars.Add(this);
+            }
 
             maintainMaximums();
-
-            if (Mobility != oldMobility)
-                MemberTeam?.ContainingMap?.DisplacedChars.Add(this);
         }
 
         private void maintainMaximums()
@@ -1629,7 +1665,9 @@ namespace RogueEssence.Dungeon
             {
                 if (!String.IsNullOrEmpty(Skills[ii].Element.SkillNum))
                 {
-                    int maxCharges = DataManager.Instance.GetSkill(Skills[ii].Element.SkillNum).BaseCharges + ChargeBoost;
+                    EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Skill];
+                    SkillDataSummary summary = (SkillDataSummary)idx.Get(Skills[ii].Element.SkillNum);
+                    int maxCharges = summary.BaseCharges + ChargeBoost;
                     //bring charges up to maximum if maximum is enforced
                     if (DataManager.Instance.Save != null && !DataManager.Instance.Save.MidAdventure)
                         SetSkillCharges(ii, maxCharges);
@@ -1643,7 +1681,9 @@ namespace RogueEssence.Dungeon
             {
                 if (!String.IsNullOrEmpty(BaseSkills[ii].SkillNum))
                 {
-                    int maxCharges = DataManager.Instance.GetSkill(BaseSkills[ii].SkillNum).BaseCharges + ChargeBoost;
+                    EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Skill];
+                    SkillDataSummary summary = (SkillDataSummary)idx.Get(BaseSkills[ii].SkillNum);
+                    int maxCharges = summary.BaseCharges + ChargeBoost;
 
                     //cap off over-maximum values
                     if (BaseSkills[ii].Charges > maxCharges)
@@ -1654,12 +1694,20 @@ namespace RogueEssence.Dungeon
 
         public IEnumerable<PassiveContext> IteratePassives(Priority defaultPortPriority)
         {
-            bool dungeonMode = GameManager.Instance.CurrentScene == DungeonScene.Instance;
+            bool dungeonMode = isInDungeonMap();
             if (dungeonMode)
             {
                 //check map conditions
                 foreach (MapStatus status in ZoneManager.Instance.CurrentMap.Status.Values)
                     yield return new PassiveContext(status, status.GetData(), defaultPortPriority, this);
+
+                //check the current tile
+                Tile tile = ZoneManager.Instance.CurrentMap.GetTile(CharLoc);
+                if (!String.IsNullOrEmpty(tile.Effect.ID))
+                    yield return new PassiveContext(tile.Effect, tile.Effect.GetData(), defaultPortPriority, this);
+                if (!String.IsNullOrEmpty(tile.Data.ID))
+                    yield return new PassiveContext(tile.Data, tile.Data.GetData(), defaultPortPriority, this);
+
             }
 
             //check statuses
@@ -1680,10 +1728,13 @@ namespace RogueEssence.Dungeon
             {
                 for (int ii = 0; ii < MemberTeam.GetInvCount(); ii++)
                 {
-                    ItemData itemData = DataManager.Instance.GetItem(MemberTeam.GetInv(ii).ID);
-                    if (itemData.BagEffect)
+                    string itemId = MemberTeam.GetInv(ii).ID;
+                    EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Item];
+                    ItemEntrySummary summary = (ItemEntrySummary)idx.Get(itemId);
+
+                    if (summary.BagEffect)
                     {
-                        if (!activeItems.ContainsKey(MemberTeam.GetInv(ii).ID))
+                        if (!activeItems.ContainsKey(itemId))
                             activeItems.Add(MemberTeam.GetInv(ii).ID, ii);
                     }
                 }
@@ -1773,11 +1824,18 @@ namespace RogueEssence.Dungeon
             {
                 for (int ii = 0; ii < MemberTeam.GetInvCount(); ii++)
                 {
-                    ItemData itemData = DataManager.Instance.GetItem(MemberTeam.GetInv(ii).ID);
-                    if (itemData.BagEffect && itemData.ProximityEvent.Radius > -1)
+                    string itemId = MemberTeam.GetInv(ii).ID;
+                    EntryDataIndex idx = DataManager.Instance.DataIndices[DataManager.DataType.Item];
+                    ItemEntrySummary summary = (ItemEntrySummary)idx.Get(itemId);
+
+                    if (summary.BagEffect)
                     {
-                        if (!activeItems.ContainsKey(MemberTeam.GetInv(ii).ID))
-                            activeItems.Add(MemberTeam.GetInv(ii).ID, ii);
+                        ItemData itemData = DataManager.Instance.GetItem(itemId);
+                        if (itemData.ProximityEvent.Radius > -1)
+                        {
+                            if (!activeItems.ContainsKey(MemberTeam.GetInv(ii).ID))
+                                activeItems.Add(MemberTeam.GetInv(ii).ID, ii);
+                        }
                     }
                 }
 
@@ -1904,7 +1962,7 @@ namespace RogueEssence.Dungeon
                 DungeonScene.EventEnqueueFunction<HPChangeEvent> function = (StablePriorityQueue<GameEventPriority, EventQueueElement<HPChangeEvent>> queue, Priority maxPriority, ref Priority nextPriority) =>
                 {
                     DataManager.Instance.UniversalEvent.AddEventsToQueue(queue, maxPriority, ref nextPriority, DataManager.Instance.UniversalEvent.ModifyHPs, this);
-                    if (GameManager.Instance.CurrentScene == DungeonScene.Instance)
+                    if (isInDungeonMap())
                         ZoneManager.Instance.CurrentMap.MapEffect.AddEventsToQueue(queue, maxPriority, ref nextPriority, ZoneManager.Instance.CurrentMap.MapEffect.ModifyHPs, this);
 
                     foreach (PassiveContext effectContext in IteratePassives(GameEventPriority.USER_PORT_PRIORITY))
@@ -1927,7 +1985,7 @@ namespace RogueEssence.Dungeon
                 DungeonScene.EventEnqueueFunction<HPChangeEvent> function = (StablePriorityQueue<GameEventPriority, EventQueueElement<HPChangeEvent>> queue, Priority maxPriority, ref Priority nextPriority) =>
                 {
                     DataManager.Instance.UniversalEvent.AddEventsToQueue(queue, maxPriority, ref nextPriority, DataManager.Instance.UniversalEvent.RestoreHPs, this);
-                    if (GameManager.Instance.CurrentScene == DungeonScene.Instance)
+                    if (isInDungeonMap())
                         ZoneManager.Instance.CurrentMap.MapEffect.AddEventsToQueue(queue, maxPriority, ref nextPriority, ZoneManager.Instance.CurrentMap.MapEffect.RestoreHPs, this);
 
                     foreach (PassiveContext effectContext in IteratePassives(GameEventPriority.USER_PORT_PRIORITY))
@@ -1968,7 +2026,7 @@ namespace RogueEssence.Dungeon
                 DungeonScene.EventEnqueueFunction<RefreshEvent> function = (StablePriorityQueue<GameEventPriority, EventQueueElement<RefreshEvent>> queue, Priority maxPriority, ref Priority nextPriority) =>
                 {
                     DataManager.Instance.UniversalEvent.AddEventsToQueue(queue, maxPriority, ref nextPriority, DataManager.Instance.UniversalEvent.OnRefresh, this);
-                    if (GameManager.Instance.CurrentScene == DungeonScene.Instance)
+                    if (isInDungeonMap())
                         ZoneManager.Instance.CurrentMap.MapEffect.AddEventsToQueue(queue, maxPriority, ref nextPriority, ZoneManager.Instance.CurrentMap.MapEffect.OnRefresh, this);
 
                     foreach (PassiveContext effectContext in IteratePassives(GameEventPriority.USER_PORT_PRIORITY))
@@ -1988,7 +2046,7 @@ namespace RogueEssence.Dungeon
             DungeonScene.EventEnqueueFunction<ItemGivenEvent> function = (StablePriorityQueue<GameEventPriority, EventQueueElement<ItemGivenEvent>> queue, Priority maxPriority, ref Priority nextPriority) =>
             {
                 DataManager.Instance.UniversalEvent.AddEventsToQueue(queue, maxPriority, ref nextPriority, DataManager.Instance.UniversalEvent.OnEquips, this);
-                if (GameManager.Instance.CurrentScene == DungeonScene.Instance)
+                if (isInDungeonMap())
                     ZoneManager.Instance.CurrentMap.MapEffect.AddEventsToQueue(queue, maxPriority, ref nextPriority, ZoneManager.Instance.CurrentMap.MapEffect.OnEquips, this);
                 
                 foreach (PassiveContext effectContext in IteratePassives(GameEventPriority.USER_PORT_PRIORITY))
@@ -2237,13 +2295,72 @@ namespace RogueEssence.Dungeon
         //SIGHT LOGIC
 
         //either border of sight range, or border of the screen
-        public static Loc GetSightDims()
+        public static Loc GetGlobalSightDims()
         {
             int width = MathUtils.DivUp(GraphicsManager.ScreenWidth - GraphicsManager.TileSize, 2 * GraphicsManager.TileSize);
             int height = MathUtils.DivUp(GraphicsManager.ScreenHeight - GraphicsManager.TileSize, 2 * GraphicsManager.TileSize);
             return new Loc(width, height);
         }
 
+        public Loc GetTileSightDims()
+        {
+            Loc dims = GetGlobalSightDims();
+            if (IsTileSightRadiusLimited())
+            {
+                int radius = GetTileSightRadius();
+                dims = new Loc(Math.Min(radius, dims.X),
+                                Math.Min(radius, dims.Y));
+            }
+            return dims;
+        }
+
+        public Loc GetCharSightDims()
+        {
+            Loc dims = GetGlobalSightDims();
+            if(IsCharSightRadiusLimited())
+            {
+                int radius = GetCharSightRadius();
+                dims = new Loc(Math.Min(radius, dims.X),
+                                Math.Min(radius, dims.Y));
+            }
+            return dims;
+        }
+
+        /// <summary>
+        /// Defaults to the map radius if set to -1 (Invalid)
+        /// </summary>
+        /// <returns></returns>
+        public int GetTileSightRadius()
+        {
+            int radius = TileSightRadius;
+            if (radius < 0)
+                radius = ZoneManager.Instance.CurrentMap.TileSightRadius;
+            return radius;
+        }
+
+        /// <summary>
+        /// Defaults to the map radius if set to -1 (Invalid)
+        /// </summary>
+        /// <returns></returns>
+        public int GetCharSightRadius()
+        {
+            int radius = CharSightRadius;
+            if (radius < 0)
+                radius = ZoneManager.Instance.CurrentMap.CharSightRadius;
+            return radius;
+        }
+
+        public bool IsTileSightRadiusLimited()
+        {
+            int radius = GetTileSightRadius();
+            return radius >= 0;
+        }
+
+        public bool IsCharSightRadiusLimited()
+        {
+            int radius = GetCharSightRadius();
+            return radius >= 0;
+        }
 
         public Map.SightRange GetTileSight()
         {
@@ -2261,8 +2378,23 @@ namespace RogueEssence.Dungeon
             return sight;
         }
 
-        public void UpdateTileSight(Fov.LightOperation lightOp)
+        public void UpdateTileSight(Fov.LightOperation baseLightOp)
         {
+            Fov.LightOperation lightOp = baseLightOp;
+            if (DataManager.Instance.SightShape == DataManager.SightBorder.Circle && IsTileSightRadiusLimited())
+            {
+                // Multiply by 2 to represent distance in half-tiles, then add 1 to account for the origin tile
+                int adjRadius = TileSightRadius * 2 + 1;
+                void circleLightFilter(int locX, int locY, float lighting)
+                {
+                    // Multiply by 2 to represent distance in half-tiles
+                    Loc adjDiff = (CharLoc - new Loc(locX, locY)) * 2;
+                    if (adjDiff.DistSquared() <= adjRadius * adjRadius)
+                        baseLightOp(locX, locY, lighting);
+                }
+                lightOp = circleLightFilter;
+            }
+
             switch (GetTileSight())
             {
                 case Map.SightRange.Blind:
@@ -2282,14 +2414,14 @@ namespace RogueEssence.Dungeon
                     }
                 case Map.SightRange.Dark:
                     {
-                        Loc seen = GetSightDims();
+                        Loc seen = GetTileSightDims();
                         Rect sightBounds = Rect.FromPoints(CharLoc - seen, CharLoc + seen + Loc.One);
                         Fov.CalculateAnalogFOV(sightBounds.Start, sightBounds.Size, CharLoc, DungeonScene.Instance.VisionBlocked, lightOp);
                         break;
                     }
                 default:
                     {
-                        Loc seen = GetSightDims();
+                        Loc seen = GetTileSightDims();
                         Rect sightBounds = Rect.FromPoints(CharLoc - seen, CharLoc + seen + Loc.One);
                         sightBounds = MemberTeam.ContainingMap.GetClampedSight(sightBounds);
                         for (int x = sightBounds.X; x < sightBounds.End.X; x++)
@@ -2328,7 +2460,7 @@ namespace RogueEssence.Dungeon
                         seenChars.Add(target);
                 }
 
-                Loc radius = GetSightDims();
+                Loc radius = GetCharSightDims();
                 Rect sightBounds = Rect.FromPoints(CharLoc - radius, CharLoc + radius + Loc.One);
                 sightBounds = MemberTeam.ContainingMap.GetClampedSight(sightBounds);
 
@@ -2362,7 +2494,7 @@ namespace RogueEssence.Dungeon
             if (character.Unlocatable)
                 return false;
 
-            if (CanSeeLoc(character.CharLoc, sight))
+            if (CanSeeCharLoc(character.CharLoc, sight))
                 return true;
             return false;
         }
@@ -2370,11 +2502,36 @@ namespace RogueEssence.Dungeon
         public IEnumerable<Loc> GetLocsVisible() { return currentCharAction.GetLocsVisible(); }
         public IEnumerable<VisionLoc> GetVisionLocs() { return currentCharAction.GetVisionLocs(); }
 
-        public bool CanSeeLoc(Loc loc, Map.SightRange sight)
+        /// <summary>
+        /// Determines if the given location is a tile within the bounds of this character's screen.
+        /// Only checks for screen bounds presence, not if a given character/tile can actually be seen.
+        /// </summary>
+        /// <param name="loc"></param>
+        /// <returns></returns>
+        public bool CanSeeScreenLoc(Loc loc)
         {
-            return CanSeeLocFromLoc(CharLoc, loc, sight);
+            return IsInScreenBoundsFrom(CharLoc, loc);
         }
-        public bool CanSeeLocFromLoc(Loc fromLoc, Loc toLoc, Map.SightRange sight)
+
+        public bool IsInScreenBoundsFrom(Loc fromLoc, Loc loc)
+        {
+            Loc seen = GetGlobalSightDims();
+            Rect sightBounds = new Rect(fromLoc - seen, seen * 2 + Loc.One);
+            sightBounds = MemberTeam.ContainingMap.GetClampedSight(sightBounds);
+
+            return MemberTeam.ContainingMap.InBounds(sightBounds, loc);
+        }
+
+        public bool CanSeeTileLoc(Loc loc, Map.SightRange sight)
+        {
+            return CanSeeLocFromLoc(CharLoc, loc, sight, GetTileSightRadius());
+        }
+        public bool CanSeeCharLoc(Loc loc, Map.SightRange sight)
+        {
+            return CanSeeLocFromLoc(CharLoc, loc, sight, GetCharSightRadius());
+        }
+
+        public bool CanSeeLocFromLoc(Loc fromLoc, Loc toLoc, Map.SightRange sight, int radius)
         {
             //needs to be edited according to FOV
             switch (sight)
@@ -2388,7 +2545,18 @@ namespace RogueEssence.Dungeon
                     }
                 case Map.SightRange.Dark:
                     {
-                        Loc seen = GetSightDims();
+                        if (DataManager.Instance.SightShape == DataManager.SightBorder.Circle)
+                        {
+                            if (!MemberTeam.ContainingMap.InCircleSightBounds(fromLoc, radius, toLoc))
+                                return false;
+                        }
+
+                        Loc seen = GetGlobalSightDims();
+                        if (radius >= 0)
+                        {
+                            seen = new Loc(Math.Min(radius, seen.X),
+                                            Math.Min(radius, seen.Y));
+                        }
                         Rect sightBounds = new Rect(fromLoc - seen, seen * 2 + Loc.One);
 
                         foreach (Loc testLoc in MemberTeam.ContainingMap.IterateLocInBounds(sightBounds, toLoc))
@@ -2399,24 +2567,26 @@ namespace RogueEssence.Dungeon
                         return false;
                     }
                 default:
-                        return IsInSightBoundsFrom(fromLoc, toLoc);
+                    {
+                        if (DataManager.Instance.SightShape == DataManager.SightBorder.Circle)
+                        {
+                            if (!MemberTeam.ContainingMap.InCircleSightBounds(fromLoc, radius, toLoc))
+                                return false;
+                        }
+
+                        Loc seen = GetGlobalSightDims();
+                        if (radius >= 0)
+                        {
+                            seen = new Loc(Math.Min(radius, seen.X),
+                                            Math.Min(radius, seen.Y));
+                        }
+                        Rect sightBounds = new Rect(fromLoc - seen, seen * 2 + Loc.One);
+
+                        sightBounds = MemberTeam.ContainingMap.GetClampedSight(sightBounds);
+                        return MemberTeam.ContainingMap.InBounds(sightBounds, toLoc);
+                    }
             }
         }
-
-        public bool IsInSightBounds(Loc loc)
-        {
-            return IsInSightBoundsFrom(CharLoc, loc);
-        }
-
-        public bool IsInSightBoundsFrom(Loc fromLoc, Loc loc)
-        {
-            Loc seen = GetSightDims();
-            Rect sightBounds = new Rect(fromLoc - seen, seen * 2 + Loc.One);
-            sightBounds = MemberTeam.ContainingMap.GetClampedSight(sightBounds);
-
-            return MemberTeam.ContainingMap.InBounds(sightBounds, loc);
-        }
-
 
 
 
@@ -2470,7 +2640,11 @@ namespace RogueEssence.Dungeon
                     idleAction.Override = IdleOverride;
             }
 
-            charAnim.SetLocWithoutVisual(MemberTeam.ContainingMap.WrapLoc(charAnim.CharLoc));
+            if (MemberTeam.ContainingMap != null)
+                charAnim.SetLocWithoutVisual(MemberTeam.ContainingMap.WrapLoc(charAnim.CharLoc));
+            else
+                charAnim.SetLocWithoutVisual(charAnim.CharLoc);
+
             if (OccupiedwithAction())
             {
                 Loc preInterruptLoc = CharLoc;

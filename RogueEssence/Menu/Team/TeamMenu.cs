@@ -16,12 +16,18 @@ namespace RogueEssence.Menu
 
         TeamMiniSummary summaryMenu;
 
-        bool sendHome;
+        public bool sendHome {get; private set;}
 
         public TeamMenu(bool sendHome) : this(sendHome, -1)
         { }
-        public TeamMenu(bool sendHome, int teamSlot)
+        public TeamMenu(bool sendHome, int teamSlot) : this(MenuLabel.TEAM_MENU, sendHome, teamSlot)
+        { }
+        public TeamMenu(string label, bool sendHome) : this(label, sendHome, -1)
+        { }
+        public TeamMenu(string label, bool sendHome, int teamSlot)
         {
+            Label = label;
+
             int menuWidth = 160;
             this.sendHome = sendHome;
             bool overrideSendHome = false;

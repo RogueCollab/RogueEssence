@@ -23,9 +23,9 @@ namespace RogueEssence
 
         public static string CONTROLS_LABEL_PATH { get => PathMod.ASSET_PATH + "Controls/Label/"; }
         public static string CONTROLS_DEFAULT_PATH { get => PathMod.ASSET_PATH + "Controls/Default/"; }
-        public static string CONFIG_PATH { get => PathMod.ExePath + "CONFIG/"; }
+        public static string CONFIG_PATH { get => PathMod.APP_PATH + "CONFIG/"; }
         public static string CONFIG_GAMEPAD_PATH { get => CONFIG_PATH + "GAMEPAD/"; }
-        public static string LOG_PATH { get => PathMod.ExePath + "LOG/"; }
+        public static string LOG_PATH { get => PathMod.APP_PATH + "LOG/"; }
         public const string REG_PATH = "HKEY_CURRENT_USER\\Software\\RogueEssence";
 
 
@@ -109,17 +109,25 @@ namespace RogueEssence
 
         public void ListenToMapGen()
         {
-            GenContextDebug.OnError += LogError;
+            GenContextDebug.OnError += logRogueElementsError;
             GenContextDebug.OnStepIn += logRogueElements;
             GenContextDebug.OnStep += logRogueElements;
         }
 
         private List<string> logMsgs = new List<string>();
+        private void logRogueElementsError(Exception ex)
+        {
+            LogError(ex);
+            if (ListenGen)
+            {
+                logMsgs.Add(String.Format("[{0}] Mapgen: {1}: {2}", String.Format("{0:yyyy/MM/dd HH:mm:ss.fff}", DateTime.Now), ex.GetType().ToString(), ex.Message));
+            }
+        }
         private void logRogueElements(string msg)
         {
             if (ListenGen)
             {
-                logMsgs.Add(String.Format("[{1}] Mapgen: {0}", msg, String.Format("{0:yyyy/MM/dd HH:mm:ss.FFF}", DateTime.Now)));
+                logMsgs.Add(String.Format("[{1}] Mapgen: {0}", msg, String.Format("{0:yyyy/MM/dd HH:mm:ss.fff}", DateTime.Now)));
             }
         }
 
@@ -245,7 +253,7 @@ namespace RogueEssence
                 try
                 {
                     StringBuilder errorMsg = new StringBuilder();
-                    errorMsg.Append(String.Format("[{0}] {1}", String.Format("{0:yyyy/MM/dd HH:mm:ss.FFF}", DateTime.Now), exception.Message));
+                    errorMsg.Append(String.Format("[{0}] {1}", String.Format("{0:yyyy/MM/dd HH:mm:ss.fff}", DateTime.Now), exception.Message));
                     errorMsg.Append("\n");
                     Exception innerException = exception;
                     int depth = 0;
@@ -290,7 +298,7 @@ namespace RogueEssence
         {
             lock (lockObj)
             {
-                string fullMsg = String.Format("[{0}] {1}", String.Format("{0:yyyy/MM/dd HH:mm:ss.FFF}", DateTime.Now), diagInfo);
+                string fullMsg = String.Format("[{0}] {1}", String.Format("{0:yyyy/MM/dd HH:mm:ss.fff}", DateTime.Now), diagInfo);
                 if (DevMode)
                 {
                     Console.WriteLine(fullMsg);
@@ -395,8 +403,9 @@ namespace RogueEssence
                     settings.BattleFlow = Enum.Parse<Settings.BattleSpeed>(xmldoc.SelectSingleNode("Config/BattleFlow").InnerText);
                     settings.DefaultSkills = Enum.Parse<Settings.SkillDefault>(xmldoc.SelectSingleNode("Config/DefaultSkills").InnerText);
                     settings.Minimap = Int32.Parse(xmldoc.SelectSingleNode("Config/Minimap").InnerText);
+                    settings.MinimapColor = Enum.Parse<Settings.MinimapStyle>(xmldoc.SelectSingleNode("Config/MinimapColor").InnerText);
 
-                    settings.TextSpeed = Int32.Parse(xmldoc.SelectSingleNode("Config/TextSpeed").InnerText);
+                    settings.TextSpeed = Double.Parse(xmldoc.SelectSingleNode("Config/TextSpeed").InnerText);
                     settings.Border = Int32.Parse(xmldoc.SelectSingleNode("Config/Border").InnerText);
                     settings.Window = Int32.Parse(xmldoc.SelectSingleNode("Config/Window").InnerText);
                     settings.Language = xmldoc.SelectSingleNode("Config/Language").InnerText;
@@ -537,6 +546,7 @@ namespace RogueEssence
                 docNode.AppendInnerTextChild(xmldoc, "BattleFlow", settings.BattleFlow.ToString());
                 docNode.AppendInnerTextChild(xmldoc, "DefaultSkills", settings.DefaultSkills.ToString());
                 docNode.AppendInnerTextChild(xmldoc, "Minimap", settings.Minimap.ToString());
+                docNode.AppendInnerTextChild(xmldoc, "MinimapColor", settings.MinimapColor.ToString());
 
                 docNode.AppendInnerTextChild(xmldoc, "TextSpeed", settings.TextSpeed.ToString());
                 docNode.AppendInnerTextChild(xmldoc, "Border", settings.Border.ToString());
@@ -660,7 +670,7 @@ namespace RogueEssence
                     ModHeader newQuest = ModHeader.Invalid;
                     if (!String.IsNullOrEmpty(quest))
                     {
-                        ModHeader questHeader = PathMod.GetModDetails(PathMod.FromExe(quest));
+                        ModHeader questHeader = PathMod.GetModDetails(PathMod.FromApp(quest));
                         if (questHeader.IsValid())
                             newQuest = questHeader;
                     }
@@ -672,7 +682,7 @@ namespace RogueEssence
                         string mod = modNode.InnerText;
                         if (!String.IsNullOrEmpty(mod))
                         {
-                            ModHeader modHeader = PathMod.GetModDetails(PathMod.FromExe(mod));
+                            ModHeader modHeader = PathMod.GetModDetails(PathMod.FromApp(mod));
                             if (modHeader.IsValid())
                                 modList.Add(modHeader);
                         }

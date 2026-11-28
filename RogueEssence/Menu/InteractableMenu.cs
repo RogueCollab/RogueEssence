@@ -1,5 +1,6 @@
-﻿using RogueElements;
-using RogueEssence.Content;
+﻿using Microsoft.Xna.Framework.Graphics;
+using RogueElements;
+using System.Collections.Generic;
 
 namespace RogueEssence.Menu
 {
@@ -9,11 +10,17 @@ namespace RogueEssence.Menu
         const int INPUT_GAP = 6;
 
         public virtual bool IsCheckpoint { get { return false; } }
-        public bool Inactive {
-            get;
-            set;
-        }
+        public bool Inactive { get; set; }
         public bool BlockPrevious { get; set; }
+
+        public List<SummaryMenu> SummaryMenus { get; set; }
+        public List<SummaryMenu> LowerSummaryMenus { get; set; }
+
+        public InteractableMenu()
+        {
+            SummaryMenus = new List<SummaryMenu>();
+            LowerSummaryMenus = new List<SummaryMenu>();
+        }
 
         public abstract void Update(InputManager input);
 
@@ -40,5 +47,56 @@ namespace RogueEssence.Menu
             return (choseDir && (!prevDir || atAdd));
         }
 
+        public override void Draw(SpriteBatch spriteBatch)
+        {
+            if (!Visible)
+                return;
+            foreach (SummaryMenu menu in LowerSummaryMenus)
+                menu.Draw(spriteBatch);
+
+            base.Draw(spriteBatch);
+
+            foreach (SummaryMenu menu in SummaryMenus)
+                menu.Draw(spriteBatch);
+        }
+        public override bool GetRelativeMouseLoc(Loc screenLoc, out MenuBase menu, out Loc? relativeLoc)
+        {
+            menu = null;
+            relativeLoc = null;
+
+            if (!Visible)
+                return false;
+
+
+            if (base.GetRelativeMouseLoc(screenLoc, out menu, out relativeLoc))
+                return true;
+
+            foreach (SummaryMenu summary in SummaryMenus)
+            {
+                if (summary.GetRelativeMouseLoc(screenLoc, out menu, out relativeLoc))
+                    return true;
+            }
+
+            foreach (SummaryMenu summary in LowerSummaryMenus)
+            {
+                if (summary.GetRelativeMouseLoc(screenLoc, out menu, out relativeLoc))
+                    return true;
+            }
+
+            return false;
+        }
+
+        public int GetSummaryIndexByLabel(string label)
+        {
+            return GetSummaryIndicesByLabel(label)[label];
+        }
+        public virtual Dictionary<string, int> GetSummaryIndicesByLabel(params string[] labels)
+        {
+            return SearchLabels(labels, SummaryMenus);
+        }
+        public virtual Dictionary<string, int> GetLowerSummaryIndicesByLabel(params string[] labels)
+        {
+            return SearchLabels(labels, LowerSummaryMenus);
+        }
     }
 }

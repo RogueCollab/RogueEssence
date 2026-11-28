@@ -4,7 +4,6 @@ using RogueElements;
 using RogueEssence.Content;
 using RogueEssence.Data;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace RogueEssence.Menu
 {
@@ -12,7 +11,7 @@ namespace RogueEssence.Menu
     {
         public MenuText Title;
         public MenuText Team;
-        public MenuText Description;
+        public DialogueText Description;
         public MenuDivider Div;
         public MenuText MoneyTally;
         public MenuText InvValueTally;
@@ -23,8 +22,10 @@ namespace RogueEssence.Menu
         public MenuText Seed;
         public GameProgress Ending;
 
-        public FinalResultsMenu(GameProgress ending)
+        public FinalResultsMenu(GameProgress ending) : this(MenuLabel.RESULTS_MENU_RESULT, ending) { }
+        public FinalResultsMenu(string label, GameProgress ending)
         {
+            Label = label;
             Bounds = Rect.FromPoints(new Loc(GraphicsManager.ScreenWidth / 2 - 140, 16), new Loc(GraphicsManager.ScreenWidth / 2 + 140, 224));
             Ending = ending;
 
@@ -66,7 +67,10 @@ namespace RogueEssence.Menu
                     }
             }
 
-            Description = new MenuText(message, new Loc(Bounds.Width / 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * 2 + TitledStripMenu.TITLE_OFFSET), DirH.None);
+            Description = new DialogueText(message,
+                new Rect(new Loc(GraphicsManager.MenuBG.TileWidth * 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * 2 + TitledStripMenu.TITLE_OFFSET),
+                new Loc(Bounds.Width - GraphicsManager.MenuBG.TileWidth * 4, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * 2 + TitledStripMenu.TITLE_OFFSET + LINE_HEIGHT * 2)),
+                LINE_HEIGHT, true, false, -1);
 
             MoneyTally = new MenuText(Text.FormatKey("MENU_BAG_MONEY", Text.FormatKey("MONEY_AMOUNT", Ending.ActiveTeam.Money)),
                 new Loc(Bounds.Width / 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * 4 + TitledStripMenu.TITLE_OFFSET), DirH.None);
@@ -76,7 +80,7 @@ namespace RogueEssence.Menu
                 new Loc(Bounds.Width / 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * 9 + TitledStripMenu.TITLE_OFFSET), DirH.None);
             TotalDungeonTime = new MenuText(Text.FormatKey("MENU_TIMER", Ending.GetDungeonTimeDisplay()),
                 new Loc(Bounds.Width / 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * 10 + TitledStripMenu.TITLE_OFFSET), DirH.None);
-            Seed = new MenuText(Text.FormatKey("MENU_RESULTS_SEED", Ending.Rand.FirstSeed.ToString("X")),
+            Seed = new MenuText(Text.FormatKey("MENU_RESULTS_SEED", FormatSeed(Ending.Rand.FirstSeed)),
                 new Loc(Bounds.Width / 2, GraphicsManager.MenuBG.TileHeight + VERT_SPACE * 11 + TitledStripMenu.TITLE_OFFSET), DirH.None);
 
             RogueProgress rogue = Ending as RogueProgress;
@@ -100,7 +104,13 @@ namespace RogueEssence.Menu
             base.Initialize();
         }
 
-        public override IEnumerable<IMenuElement> GetElements()
+        private string FormatSeed(ulong seed)
+        {
+            string asHex = seed.ToString("X16");
+            return asHex.Substring(0, 4) + " " + asHex.Substring(3, 4) + " " + asHex.Substring(7, 4) + " " + asHex.Substring(11, 4);
+        }
+
+        protected override IEnumerable<IMenuElement> GetDrawElements()
         {
             yield return Title;
             yield return Team;
@@ -132,7 +142,7 @@ namespace RogueEssence.Menu
             else if (IsInputting(input, Dir8.Right))
             {
                 GameManager.Instance.SE("Menu/Skip");
-                MenuManager.Instance.ReplaceMenu(new InvResultsMenu(Ending));
+                MenuManager.Instance.ReplaceMenu(new InvResultsMenu(Ending, 0));
             }
 
         }

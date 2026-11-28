@@ -59,12 +59,52 @@ namespace RogueEssence.Dungeon
             ZoomChanged();
         }
 
+        protected void dispose()
+        {
+            if (gameScreen != null)
+                gameScreen.Dispose();
+        }
+
         public void ZoomChanged()
         {
+            if (gameScreen != null)
+                gameScreen.Dispose();
             int zoomMult = Math.Min(GraphicsManager.WindowZoom, (int)Math.Max(1, 1 / GraphicsManager.Zoom.GetScale()));
             gameScreen = new RenderTarget2D(GraphicsManager.GraphicsDevice,
                 GraphicsManager.ScreenWidth * zoomMult, GraphicsManager.ScreenHeight * zoomMult,
                 false, GraphicsManager.GraphicsDevice.PresentationParameters.BackBufferFormat, DepthFormat.Depth24);
+        }
+
+        protected bool Screenshotting;
+
+        protected RenderTarget2D screenshotScreen;
+        public void Screenshot()
+        {
+            Screenshotting = true;
+            screenshotScreen = new RenderTarget2D(GraphicsManager.GraphicsDevice,
+                ZoneManager.Instance.CurrentMap.GroundWidth, ZoneManager.Instance.CurrentMap.GroundHeight,
+                false, GraphicsManager.GraphicsDevice.PresentationParameters.BackBufferFormat, DepthFormat.Depth24);
+        }
+
+        public void BeginScreenshot()
+        {
+            if (Screenshotting)
+            {
+                GraphicsManager.GraphicsDevice.SetRenderTarget(screenshotScreen);
+                ViewRect = new Rect(Loc.Zero, ZoneManager.Instance.CurrentMap.GroundSize);
+                viewTileRect = new Rect(Loc.Zero, ZoneManager.Instance.CurrentMap.Size);
+            }
+        }
+
+        public void ProcessScreenshot()
+        {
+            if (Screenshotting)
+            {
+                GraphicsManager.SaveScreenshot(screenshotScreen);
+                screenshotScreen.Dispose();
+                screenshotScreen = null;
+                Screenshotting = false;
+            }
         }
 
         public override void Begin()
@@ -77,6 +117,13 @@ namespace RogueEssence.Dungeon
             base.UpdateMeta();
 
             InputManager input = GameManager.Instance.MetaInputManager;
+
+            if (input.JustPressed(FrameInput.InputType.Screenshot))
+            {
+                GameManager.Instance.SE("Menu/Skip");
+                Screenshot();
+            }
+
             MouseLoc = input.MouseLoc;
         }
 
@@ -239,7 +286,7 @@ namespace RogueEssence.Dungeon
                 foreach(Loc viewLoc in IterateRelevantDraw(wrapped, wrapSize, item))
                 {
                     TerrainTile tile = ZoneManager.Instance.CurrentMap.Tiles[item.TileLoc.X][item.TileLoc.Y].Data;
-                    TerrainData terrain = tile.GetData();
+                    TerrainData terrain = (TerrainData)tile.GetData();
                     if (terrain.ItemDraw == TerrainData.TileItemDraw.Hide)
                     {
                         if (showHiddenItem)
@@ -259,8 +306,9 @@ namespace RogueEssence.Dungeon
         public virtual void DrawGame(SpriteBatch spriteBatch)
         {
             GraphicsManager.GraphicsDevice.SetRenderTarget(gameScreen);
-
             GraphicsManager.GraphicsDevice.Clear(Color.Transparent);
+
+            BeginScreenshot();
 
             Matrix matrix = Matrix.CreateScale(new Vector3(drawScale, drawScale, 1));
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, matrix);
@@ -274,6 +322,9 @@ namespace RogueEssence.Dungeon
             bool wrapped = ZoneManager.Instance.CurrentMap.EdgeView == Map.ScrollEdge.Wrap;
             Loc wrapSize = ZoneManager.Instance.CurrentMap.GroundSize;
             bool seeTrap = CanSeeTraps();
+
+            //draw the background
+            ZoneManager.Instance.CurrentMap.Background.Draw(spriteBatch, ViewRect.Start);
 
             //draw a little more outside the view rect
             for (int yy = viewTileRect.Y - 1; yy < viewTileRect.End.Y + 1; yy++)
@@ -290,6 +341,9 @@ namespace RogueEssence.Dungeon
                         else
                             ZoneManager.Instance.CurrentMap.DrawDefaultTile(spriteBatch, new Loc(xx * GraphicsManager.TileSize, yy * GraphicsManager.TileSize) - ViewRect.Start, new Loc(xx, yy));
                     }
+                    else
+                        GraphicsManager.Pixel.Draw(spriteBatch, new Vector2(xx * GraphicsManager.TileSize - ViewRect.X, yy * GraphicsManager.TileSize - ViewRect.Y), null,
+                                    Color.Black, new Vector2(GraphicsManager.TileSize));
                 }
             }
 
@@ -319,7 +373,7 @@ namespace RogueEssence.Dungeon
             //draw shadows
             foreach ((Character sprite, Loc viewOffset) shadowChar in shownChars)
             {
-                TerrainData terrain = ZoneManager.Instance.CurrentMap.Tiles[shadowChar.sprite.CharLoc.X][shadowChar.sprite.CharLoc.Y].Data.GetData();
+                TerrainData terrain = (TerrainData)ZoneManager.Instance.CurrentMap.Tiles[shadowChar.sprite.CharLoc.X][shadowChar.sprite.CharLoc.Y].Data.GetData();
                 int terrainShadow = terrain.ShadowType;
                 shadowChar.sprite.DrawShadow(spriteBatch, shadowChar.viewOffset, terrainShadow);
             }
@@ -386,6 +440,8 @@ namespace RogueEssence.Dungeon
 
             spriteBatch.End();
 
+            ProcessScreenshot();
+
             PostDraw(spriteBatch);
 
             GraphicsManager.GraphicsDevice.SetRenderTarget(GameManager.Instance.GameScreen);
@@ -393,9 +449,6 @@ namespace RogueEssence.Dungeon
             GraphicsManager.GraphicsDevice.Clear(Color.Black);
 
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.PointClamp, null, null, null, Matrix.CreateScale(new Vector3(matrixScale, matrixScale, 1)));
-
-            //draw the background
-            ZoneManager.Instance.CurrentMap.Background.Draw(spriteBatch, ViewRect.Start);
 
             spriteBatch.Draw(gameScreen, new Vector2(), Color.White);
 
@@ -425,8 +478,8 @@ namespace RogueEssence.Dungeon
             {
                 Loc loc = ScreenCoordsToGroundCoords(MouseLoc);
                 Loc tileLoc = ScreenCoordsToMapCoords(MouseLoc);
-                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 82, String.Format("Mouse  X:{0:D3} Y:{1:D3}", loc.X, loc.Y), null, DirV.Up, DirH.Left, Color.White);
-                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 92, String.Format("M Tile X:{0:D3} Y:{1:D3}", tileLoc.X, tileLoc.Y), null, DirV.Up, DirH.Left, Color.White);
+                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 112, String.Format("Mouse  X:{0:D3} Y:{1:D3}", loc.X, loc.Y), null, DirV.Up, DirH.Left, Color.White);
+                GraphicsManager.SysFont.DrawText(spriteBatch, 2, 122, String.Format("M Tile X:{0:D3} Y:{1:D3}", tileLoc.X, tileLoc.Y), null, DirV.Up, DirH.Left, Color.White);
             }
         }
 
