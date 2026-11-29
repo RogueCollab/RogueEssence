@@ -138,14 +138,15 @@ namespace RogueEssence.Data
 
         public List<string> RollLatestSkills(int level, List<string> specifiedSkills)
         {
-            List<string> skills = specifiedSkills.GetRange(0, Math.Min(specifiedSkills.Count, Dungeon.CharData.MAX_SKILL_SLOTS));
+            int specifiedCap = Math.Min(specifiedSkills.Count, Dungeon.CharData.MAX_SKILL_SLOTS);
+            List<string> skills = specifiedSkills.GetRange(0, specifiedCap);
 
             for (int ii = LevelSkills.Count - 1; ii >= 0 && Dungeon.CharData.MAX_SKILL_SLOTS - skills.Count > 0; ii--)
             {
                 if (LevelSkills[ii].Level <= level && !skills.Contains(LevelSkills[ii].Skill))
                 {
                     if (DataManager.Instance.DataIndices[DataManager.DataType.Skill].Get(LevelSkills[ii].Skill).Released)
-                        skills.Insert(specifiedSkills.Count, LevelSkills[ii].Skill);
+                        skills.Insert(specifiedCap, LevelSkills[ii].Skill);
                 }
             }
             return skills;
