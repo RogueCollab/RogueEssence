@@ -42,7 +42,7 @@ namespace RogueEssence.Dungeon
 
         public bool IsValid()
         {
-            return (!String.IsNullOrEmpty(ID)) && StructID.IsValid();
+            return (!String.IsNullOrEmpty(ID)) && StructID.IsValid() && DataManager.Instance.DataIndices[DataManager.DataType.Zone].ContainsKey(ID);
         }
 
         public override string ToString()
