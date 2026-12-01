@@ -918,15 +918,18 @@ public class DevFormViewModel : ViewModelBase
     public void AddPageFromTreeNode(OpenEditorNode node)
     {
         // For the Ground/Map Editor, the game needs to move to it's own editor first
+        // We also assume it will handle the logic by itself.
         if (node.EditorType.IsAssignableTo(typeof(IPreCreatePage)))
             node.EditorType.GetMethod("OnPreCreate")?.Invoke(null, null);
-
-        var editor = _context.PageFactory.CreatePage(node.EditorType, node, node.OnPageLoad);
-
-        if (editor != null)
+        else
         {
-            editor.SetPageTitleFromNode(node);
-            AddTopLevelPage(editor);
+            var editor = _context.PageFactory.CreatePage(node.EditorType, node, node.OnPageLoad);
+
+            if (editor != null)
+            {
+                editor.SetPageTitleFromNode(node);
+                AddTopLevelPage(editor);
+            }
         }
     }
 
@@ -964,15 +967,19 @@ public class DevFormViewModel : ViewModelBase
 
     public void OpenMapEditor()
     {
-        var page = _context.PageFactory.CreatePage<MapEditPageViewModel>(MapEditorNode);
+        MapEditPageViewModel page = _context.PageFactory.CreatePage<MapEditPageViewModel>(MapEditorNode);
+        page.OnPageLoad();
         page.SetPageTitle("Map Editor", "Icons.StairsFill");
+        page.LoadFromCurrentMap();
         AddTopLevelPage(page);
     }
 
     public void OpenGroundEditor()
     {
-        var page = _context.PageFactory.CreatePage<GroundEditPageViewModel>(GroundEditorNode);
+        GroundEditPageViewModel page = _context.PageFactory.CreatePage<GroundEditPageViewModel>(GroundEditorNode);
+        page.OnPageLoad();
         page.SetPageTitle("Ground Editor", "Icons.IslandFill");
+        page.LoadFromCurrentGround();
         AddTopLevelPage(page);
     }
 }
