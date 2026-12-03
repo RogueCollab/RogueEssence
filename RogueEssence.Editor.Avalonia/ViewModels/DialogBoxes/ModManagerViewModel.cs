@@ -155,7 +155,6 @@ namespace RogueEssence.Dev.ViewModels
                 if (PathMod.Quest.Path == header.Path)
                 {
                     CurrentMod = ModsList[ModsList.Count - 1];
-                    break;
                 }
             }
         }
