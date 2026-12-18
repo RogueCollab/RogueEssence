@@ -19,9 +19,9 @@ namespace RogueEssence.Dev.Converters
             {
                 bool useY = Boolean.Parse((string)parameter);
                 int diff = useY ? tileXY.Y : tileXY.X;
-                return diff * tileSize;
+                return (double)diff * tileSize;
             }
-            return 0;
+            return 0.0;
         }
     }
 }
